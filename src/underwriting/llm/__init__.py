@@ -1,4 +1,6 @@
 from underwriting.llm.errors import (
+    AllAttemptsFailed,
+    Attempt,
     InvalidLLMOutput,
     LLMError,
     LLMRateLimited,
@@ -10,6 +12,8 @@ from underwriting.llm.errors import (
 from underwriting.llm.types import LLMResponse
 
 __all__ = [
+    "AllAttemptsFailed",
+    "Attempt",
     "InvalidLLMOutput",
     "LLMError",
     "LLMRateLimited",
