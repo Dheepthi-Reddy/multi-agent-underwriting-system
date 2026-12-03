@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fast:
+    name: fast (lint + tests, no API key)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Test (no real model calls)
+        run: pytest -m "not slow" -q
+
+  slow:
+    name: slow (real model)
+    needs: fast
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Test against the real model (skips visibly without a key)
+        # pytest exits 5 when no test is selected; that is expected until the first slow test exists.
+        run: |
+          status=0
+          pytest -m slow -rs || status=$?
+          if [ "$status" -eq 5 ]; then echo "No slow tests yet."; exit 0; fi
+          exit "$status"
