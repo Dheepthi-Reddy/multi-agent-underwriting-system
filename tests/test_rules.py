@@ -30,6 +30,8 @@ REFERS = [
     {"id": "clean", "view": {}, "rules": []},
     {"id": "licensed-under-1-year", "view": {"years_licensed": 0}, "rules": ["RF-1"]},
     {"id": "licensed-exactly-1-year", "view": {"years_licensed": 1}, "rules": []},
+    # Unknown is not 0 years: it is missing (RF-4), not new to driving (RF-1).
+    {"id": "years-licensed-unknown", "view": {"years_licensed": None}, "rules": ["RF-4"]},
     {"id": "conflict", "view": {"conflicts": [a_conflict()]}, "rules": ["RF-2"]},
     {"id": "injection", "view": {"injection_suspected": True}, "rules": ["RF-3"]},
     {"id": "missing-fact", "view": {"driver_age": None}, "rules": ["RF-4"]},

@@ -41,6 +41,7 @@ def enrichment_agent(view, *, llm, feedback=()):
     return EnrichmentProposal(
         **counts,
         vehicle_body_type=view.vehicle_record.body_type if view.vehicle_record else None,
+        license_status=view.mvr.license_status if view.mvr else None,
         conflicts=_checked(reply.conflicts, _actual_conflicts(view, counts)),
         input_tokens=response.input_tokens,
         output_tokens=response.output_tokens,

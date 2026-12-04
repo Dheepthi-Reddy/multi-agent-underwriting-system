@@ -11,7 +11,7 @@ import tomllib
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
 # The facts the risk view holds: the only facts a factor may depend on. No identifiers and no
 # personal characteristics, so a factor on gender, for example, cannot even be written.
@@ -66,9 +66,17 @@ class Factor(_Strict):
         return self
 
 
+class Rules(_Strict):
+    """Thresholds for the decision rules (rules.py)."""
+
+    # RF-1: refer a driver licensed for fewer years than this.
+    refer_licensed_under_years: PositiveInt
+
+
 class Rulebook(_Strict):
     # Band name -> highest score in it, rising, ending at 100.
     bands: dict[str, int] = Field(min_length=1)
+    rules: Rules
     factors: dict[str, Factor] = Field(min_length=1)
 
     @model_validator(mode="after")
