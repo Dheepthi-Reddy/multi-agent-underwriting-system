@@ -35,6 +35,24 @@ _MVR_RECORD = {"license_status": "valid", "violations": []}
 _CLAIM = {"date": "2023-03-10", "at_fault": False, "amount_usd": 1800}
 _VEHICLE_RECORD = {"year": 2021, "make": "Toyota", "model": "Camry", "body_type": "sedan"}
 
+# What enrichment sees: disclosures plus lookup results, no identifiers. Clean and consistent.
+_ENRICHMENT_VIEW = {
+    "as_of": "2026-12-01",
+    "disclosed_accidents_5y": 0,
+    "disclosed_violations_5y": 0,
+    "stated_vehicle_year": 2021,
+    "mvr": _MVR_RECORD,
+    "claims": [],
+    "vehicle_record": _VEHICLE_RECORD,
+}
+
+_CONFLICT = {
+    "field": "disclosed_accidents_5y",
+    "disclosed": 0,
+    "on_record": 1,
+    "explanation": "Claims history shows 1 at-fault claim.",
+}
+
 
 def an_application():
     """The raw application text, exactly as an applicant or broker would send it."""
@@ -67,3 +85,16 @@ def a_claim(**overrides):
 def a_vehicle_record(**overrides):
     """A vehicle as the VIN lookup returns it."""
     return {**_VEHICLE_RECORD, **overrides}
+
+
+def an_enrichment_view(**overrides):
+    return {**_ENRICHMENT_VIEW, **overrides}
+
+
+def a_conflict(**overrides):
+    return {**_CONFLICT, **overrides}
+
+
+def an_enrichment_reply(conflicts=()):
+    """The JSON text the enrichment model returns."""
+    return json.dumps({"conflicts": list(conflicts)})
