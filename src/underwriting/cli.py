@@ -55,7 +55,8 @@ def summary(result):
     """One line per case, e.g. 'CASE-B deny (score 100, high) rules: KO-2'."""
     if result.status == "ESCALATED_TO_HUMAN":
         return f"{result.case_id} escalated: {result.escalation_reason}"
-    line = f"{result.case_id} {result.decision} (score {result.score}, {result.band})"
+    scored = "not scored" if result.score is None else f"score {result.score}, {result.band}"
+    line = f"{result.case_id} {result.decision} ({scored})"
     if result.rules:
         line += f" rules: {', '.join(result.rules)}"
     return line

@@ -51,6 +51,8 @@ def recommendation_agent(view, *, llm, rulebook, feedback=()):
             model=None,
         )
 
+    if view.score is None:
+        raise ValueError("no risk score and no knock-out fired: risk scoring must run first")
     refers = refer_rules(view, rulebook)
     response = llm(SYSTEM_PROMPT, with_feedback(_case(view, refers), feedback))
     reply = parse_reply(response.text, RecommendationReply)
