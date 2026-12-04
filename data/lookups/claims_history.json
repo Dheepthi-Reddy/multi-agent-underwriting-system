@@ -1,0 +1,10 @@
+{
+  "B4820193": [],
+  "C7730415": [
+    {"date": "2023-11-02", "at_fault": true, "amount_usd": 8400},
+    {"date": "2025-02-18", "at_fault": true, "amount_usd": 12600}
+  ],
+  "E5096271": [
+    {"date": "2025-04-21", "at_fault": true, "amount_usd": 5200}
+  ]
+}
