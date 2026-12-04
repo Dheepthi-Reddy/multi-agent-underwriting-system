@@ -8,7 +8,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from underwriting.schemas import Conflict, EnrichmentProposal, IntakeProposal
+from underwriting.schemas import (
+    Conflict,
+    EnrichmentProposal,
+    IntakeProposal,
+    RiskAssessment,
+    RiskProposal,
+)
 
 # Proposal keys that describe the call or the reply, not the applicant.
 _NOT_FACTS = {
@@ -46,6 +52,7 @@ class CaseRecord(BaseModel):
     facts: dict[str, Fact] = Field(default_factory=dict)
     conflicts: list[Conflict] = Field(default_factory=list)
     injection_suspected: bool = False
+    risk: RiskAssessment | None = None
 
     @classmethod
     def from_entries(cls, entries):
@@ -80,6 +87,11 @@ def _apply_enrichment(record, data):
         record.facts[fact_id] = record.facts[fact_id].model_copy(update={"status": "conflicting"})
 
 
+def _apply_risk(record, data):
+    proposal = RiskProposal.model_validate(data)
+    record.risk = RiskAssessment(factors=proposal.factors, score=proposal.score, band=proposal.band)
+
+
 def _flatten(values, prefix=""):
     """Yield (id, value) pairs, nested keys as 'vehicle.year'."""
     for key, value in values.items():
@@ -89,4 +101,8 @@ def _flatten(values, prefix=""):
             yield prefix + key, value
 
 
-_APPLY = {"intake": _apply_intake, "enrichment": _apply_enrichment}
+_APPLY = {
+    "intake": _apply_intake,
+    "enrichment": _apply_enrichment,
+    "risk_scoring": _apply_risk,
+}

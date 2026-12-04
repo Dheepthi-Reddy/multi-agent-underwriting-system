@@ -156,3 +156,34 @@ class RiskView(_Strict):
     def values(self):
         """{fact id: value}, as rulebook.triggered() reads them."""
         return {fact_id: fact.value for fact_id, fact in self.facts.items()}
+
+
+class ScoredFactor(_Strict):
+    """One factor that applies, weighed within its range, with the facts behind the weight."""
+
+    factor: str
+    weight: int
+    cites: list[str] = Field(min_length=1)
+    reason: str
+
+
+class RiskReply(_Strict):
+    """What the risk scoring model must return. No score and no band: code computes those."""
+
+    factors: list[ScoredFactor]
+
+
+class RiskAssessment(_Strict):
+    """The checked factors, and the score and band code computed from them."""
+
+    factors: list[ScoredFactor]
+    score: int = Field(ge=0, le=100)
+    band: str
+
+
+class RiskProposal(RiskAssessment):
+    """The assessment and what the call cost. No call (nothing applied) means no model."""
+
+    input_tokens: int
+    output_tokens: int
+    model: str | None

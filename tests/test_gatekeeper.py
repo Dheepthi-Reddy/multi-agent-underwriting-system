@@ -202,6 +202,13 @@ def test_gatekeeper_accepts_a_risk_proposal_for_risk_scoring():
     assert _kinds(ledger) == ["accepted"]
 
 
+def test_gatekeeper_enrichment_proposal_for_risk_scoring_raises_type_error():
+    enrichment_proposal = EnrichmentProposal.model_validate(an_enrichment_proposal())
+
+    with pytest.raises(TypeError):
+        submit(_ledger(), "risk_scoring", ScriptedAgent(enrichment_proposal))
+
+
 def test_gatekeeper_risk_proposal_for_enrichment_raises_type_error():
     risk_proposal = RiskProposal.model_validate(a_risk_proposal())
 
