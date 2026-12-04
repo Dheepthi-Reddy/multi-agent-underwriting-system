@@ -95,6 +95,20 @@ def a_conflict(**overrides):
     return {**_CONFLICT, **overrides}
 
 
+_USAGE = {"input_tokens": 100, "output_tokens": 20, "model": "fake"}
+
+
+def an_intake_proposal(**overrides):
+    """An accepted intake proposal as the ledger stores it (a dict, with token usage)."""
+    return {**_INTAKE_REPLY, **_USAGE, **overrides}
+
+
+def an_enrichment_proposal(**overrides):
+    """An accepted enrichment proposal as the ledger stores it: clean records, no conflicts."""
+    counts = {"at_fault_claims_5y": 0, "violations_5y": 0, "major_violations_5y": 0}
+    return {**counts, "conflicts": [], **_USAGE, **overrides}
+
+
 def an_enrichment_reply(conflicts=()):
     """The JSON text the enrichment model returns."""
     return json.dumps({"conflicts": list(conflicts)})
