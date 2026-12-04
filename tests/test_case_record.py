@@ -104,6 +104,24 @@ def test_case_record_unknown_record_count_is_missing():
     assert record.facts["violations_5y"].status == "missing"
 
 
+def test_case_record_body_type_is_verified():
+    record = _record(_intake(), _enrichment(vehicle_body_type="sports"))
+
+    assert record.facts["vehicle_body_type"].status == "verified"
+
+
+def test_case_record_body_type_source_is_the_records():
+    record = _record(_intake(), _enrichment())
+
+    assert record.facts["vehicle_body_type"].source == "records"
+
+
+def test_case_record_unknown_body_type_is_missing():
+    record = _record(_intake(), _enrichment(vehicle_body_type=None))
+
+    assert record.facts["vehicle_body_type"].status == "missing"
+
+
 def test_case_record_accident_conflict_marks_disclosure_conflicting():
     record = _record(_intake(), _enrichment(conflicts=[a_conflict()]))
 

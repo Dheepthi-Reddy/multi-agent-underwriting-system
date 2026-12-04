@@ -242,7 +242,8 @@ def an_intake_proposal(**overrides):
 def an_enrichment_proposal(**overrides):
     """An accepted enrichment proposal as the ledger stores it: clean records, no conflicts."""
     counts = {"at_fault_claims_5y": 0, "violations_5y": 0, "major_violations_5y": 0}
-    return {**counts, "conflicts": [], **_USAGE, **overrides}
+    records = {**counts, "vehicle_body_type": "sedan"}
+    return {**records, "conflicts": [], **_USAGE, **overrides}
 
 
 def an_enrichment_reply(conflicts=()):
