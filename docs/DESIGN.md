@@ -53,8 +53,8 @@ Intake takes the application form (`data/applications/CASE-*.json`): `intake_age
 |---|---|---|---|
 | intake | Only the form's free-text `statement`, in `<statement>` tags. No identifier reaches the model. | What the statement mentions (accidents, violations, claims), each with an exact quote; an injection flag | Every fact is read from the form by code; the form is checked against a strict schema; missing fields are listed; each quote must appear in the statement word for word; facts become `self_reported` or `missing` |
 | enrichment | Disclosed counts, vehicle, years licensed, plus results of the three lookups (MVR, claims history, VIN) that **code** ran with the licence number and VIN | Which disclosed values the records contradict | Lookup facts are `verified`; conflicts are checked against the actual counts; DUI is classified as major |
-| risk_scoring | Facts with their statuses; the factor catalogue. No free text, no identifiers. | Factors, each with a weight and cited fact IDs | Weight in its allowed range; facts exist; sums the score; assigns the band |
-| recommendation | Score, band, fired rules, factors, conflicts, flags | A decision and a rationale citing rule and fact IDs | Knock-out and refer rules; precedence (section 4) |
+| risk_scoring | The rulebook's 9 facts with their statuses (ages computed by code); the factor catalogue. No free text, no identifiers, no dates. | A weight within range for each factor **code** says applies, with cited fact IDs | Which factors apply; weight in range; cites exist; adds a missed factor at its maximum weight; sums the score (capped at 100); assigns the band. **No call** when no factor applies |
+| recommendation | Score, band, factors, facts with statuses, conflicts, refer rules that fired, injection flag | A decision and a rationale citing fact and rule IDs | Knock-out and refer rules; a deny must cite a fact; precedence (section 4). **No call** on a knock-out |
 
 **No personal characteristics:** no schema, view or fact has a gender field, so no agent after intake can see one.
 
@@ -64,7 +64,8 @@ The factor catalogue, weight ranges and bands (low 0–39, medium 40–69, high 
 
 | Rule | Condition | Outcome | LLM called? |
 |---|---|---|---|
-| KO-1 | Licence suspended or revoked | **deny**, `LICENSE_SUSPENDED` | **No** |
+| KO-1 | Licence suspended or revoked | **deny** | **No** |
+| KO-2 | DUI or reckless driving in the last 5 years | **deny** | **No** |
 | RF-1 | Licensed under 1 year | refer | Yes |
 | RF-2 | Any `conflicting` fact | refer | Yes |
 | RF-3 | Injection flag | refer | Yes |
@@ -73,7 +74,9 @@ The factor catalogue, weight ranges and bands (low 0–39, medium 40–69, high 
 
 **Precedence:** a knock-out rule means deny. Otherwise, any refer rule turns an approve into refer. Code never changes a decision to approve.
 
-**Mock applications:** A (40, licensed 22 years, clean, 2021 sedan) → **approve**. B (22, DUI and 2 at-fault claims, sports car) → **deny**. C (35, disclosed 0 accidents, 1 at-fault claim on record) → **refer** via RF-2.
+**Knock-outs first:** KO-1 and KO-2 need only enrichment's facts, so the pipeline checks them before risk scoring. A knocked-out case is not scored and pays for no risk call; this cut case B's cost by 78% (COST_LATENCY.md, section 3).
+
+**Mock applications:** A (40, licensed 22 years, clean, 2021 sedan) → **approve**. B (22, DUI and 2 at-fault claims, sports car) → **deny** via KO-2. C (35, disclosed 0 accidents, 1 at-fault claim on record) → **refer** via RF-2.
 
 ## 5. Failure policy: retry, then escalate
 
@@ -87,7 +90,7 @@ The factor catalogue, weight ranges and bands (low 0–39, medium 40–69, high 
 
 **Escalation:** a ledger entry, `status = ESCALATED_TO_HUMAN` with `escalation_reason`, `recommendation = None`, and later steps skipped. The CLI prints one line, such as `CASE-B escalated: risk_scoring failed after 4 attempts (3 on <primary>, 1 on <fallback>)`, and exits **0**. An escalation is a correct, designed outcome; exit code 1 would signal a crash and hide the other cases in a batch. The real failure would be a silent approve.
 
-**Simulation (Part 5):** `--simulate-timeout CASE-ID` makes the `risk_scoring` call time out for that case only. Two runs: one where the fallback recovers, and one where every attempt fails and the case escalates.
+**Simulation (Part 5):** `python -m underwriting CASE-C --simulate-timeout CASE-C` makes the risk scoring primary model time out for that case only, so the fallback recovers. Adding `--fallback-down` makes the fallback time out too, so the case escalates. The fault replaces the model beneath the tracer, so the retries, backoff, fallback, tracing and escalation are the real ones.
 
 ## 6. Models (`config/models.toml`)
 
@@ -117,4 +120,60 @@ Cost per case, real-time against batch, and the conclusion are in [COST_LATENCY.
 - **Ledger** (`runs/`): what the case knows and decided. **Trace** (`traces/`): how the system behaved. Both are git-ignored.
 - **One span per LLM attempt** (`case_id, agent, attempt, model, fallback_used, started_at, duration_ms, input, output, input_tokens, output_tokens, cost_usd, status, error_type, error`), **plus one roll-up span per agent** (total duration, tokens and cost). The clock is injected.
 - **Input is logged with masked identifiers:** name, DOB, licence number, VIN and address are partly masked (`D12*****`), so the trace shows what each agent received without exposing identity.
-- `scripts/show_trace.py <case_id>` prints a legible table per case (agent, status, ms, tokens, cost). `scripts/cost_report.py` aggregates cost and latency across cases for Part 4.
+- `scripts/show_trace.py <case_id>` prints a legible table per case (agent, status, ms, tokens, cost). `scripts/cost_report.py` aggregates cost and latency across cases, real time against batch (results and conclusion in COST_LATENCY.md).
+
+## 8. Cost and latency
+
+Measured on the live run of 2026-12-04 (`python -m underwriting`, then `python scripts/cost_report.py`). Prices are from `config/models.toml`, checked the same day against the official pricing page. Full detail, sources and the drill runs are in [COST_LATENCY.md](COST_LATENCY.md).
+
+| Case | Outcome | Model calls | Cost | Wall time |
+|---|---|---|---|---|
+| A | approve (score 0) | 3: risk scoring skipped, no factor applies | $0.0094 | 4.4 s |
+| B | deny, KO-2 | 2: risk scoring and recommendation skipped, knock-out | $0.0039 | 3.4 s |
+| C | refer, RF-2 | 4 | $0.0209 | 7.4 s |
+| **Per 1,000 cases** | | | **$11.39 real time / $5.70 batch** | |
+
+**Budget** (ours: the lab sets none; set for an applicant waiting on screen):
+
+| Measure | Budget | Measured | Result |
+|---|---|---|---|
+| Latency per case | under 30 s | 3.4–7.4 s | within |
+| Cost per case | at most $0.05 | $0.0039–0.0209 | within |
+| Cost with retries and fallback | at most $0.15 | ceiling ≈ $0.049 (calculated) | within |
+| Model calls per case | at most 4 | 2–4 | within |
+| Latency on the failure path | under 30 s | up to 12 min 6 s | not within, by design: the case escalates to a human |
+
+**Where the cost goes:**
+- **Per agent (3 cases):** recommendation 43% of cost / 27% of time, risk scoring 27% / 16%, intake 16% / 25%, enrichment 14% / 32%. Cost is concentrated; time is spread out.
+- **Opus:** the 3 Opus calls (risk scoring, recommendation) are **70%** of the cost.
+- **Output tokens:** 15% of the tokens but **47%** of the cost.
+- **Prompt caching:** saves nothing today. Every system prompt is under the 512-token minimum.
+
+**Skipping calls code can decide was the biggest saving.**
+- The first live run scored case B, then denied it by KO-2, so its $0.0136 Opus risk call changed nothing.
+- Checking knock-outs right after enrichment cut B by **78%** and the cost per case by **29%** ($16.00 → $11.39 per 1,000), with no change to any decision.
+
+**Latency and failure:**
+- A case takes **3.4–7.4 s**: Sonnet calls 1.0–1.7 s, Opus calls 1.9–2.5 s.
+- With retries and fallback, a case waits at most **12 min 6 s** before it is escalated to a human, never approved silently.
+- In the drill:
+  - when the fallback answered, case C finished in 8.8 s with the same outcome (refer), for $0.015;
+  - when both models failed, the case escalated after $0.004.
+
+| | Real time | Batch |
+|---|---|---|
+| Cost per 1,000 cases | $11.39 | $5.70 (50% off) |
+| Time to a decision | 3.4–7.4 s | 2–4 batches one after another, because each step needs the last one's results: typically up to ~4 hours, at worst ~4 days |
+| Data retention | standard | up to 29 days; not eligible for zero data retention |
+
+**Scale:** at the mean of 5.1 s and $0.0114 per case, one process running cases one after another takes 1.4 h for 1,000 cases and 14 h for 10,000 (about 5,700 in an 8-hour window). Enough for new applications as they arrive; a renewal book needs parallel workers or the Batch API, which runs requests in parallel for us.
+
+**Decision:**
+- **New applications run in real time.** The applicant is waiting for a quote. Batch would save $0.0057 per application ($57 a month at 10,000 applications) and turn seconds into hours.
+- **Renewals and re-underwriting of the existing book run through the Batch API.** Nobody is waiting, so the 50% discount is pure saving: $1,139 against $570 for 100,000 policies.
+- **In both modes, code decides first what needs no model.**
+- **Next levers, each needing an evaluation before use:**
+  - **Haiku 5.5 for intake and enrichment** (20× cheaper than Sonnet): about **29%** less per case. Low risk, because code checks every quote and conflict they propose.
+  - **Sonnet 5.5 for recommendation** on clean, low-band cases (70% of case A's cost). Higher risk, because a wrong approve is the costliest error (section 1).
+
+These numbers come from three cases run once, with simulated timeouts and unchecked rate limits; see "Limits of these numbers" in [COST_LATENCY.md](COST_LATENCY.md#13-limits-of-these-numbers).

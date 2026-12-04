@@ -48,9 +48,12 @@ def risk_view(record, *, as_of):
 
 
 def recommendation_view(record, *, as_of):
-    """The risk facts plus licence status, the risk result, the conflicts and the flag."""
-    if record.risk is None:
-        raise ValueError("recommendation needs a risk assessment: risk scoring has not run")
+    """The risk facts plus licence status, the risk result, the conflicts and the flag.
+
+    Before risk scoring (a knock-out case skips it) the score and band are None: unknown,
+    never 0.
+    """
+    risk = record.risk
     status = record.facts.get("license_status")
     licence = (
         RiskFact(value=status.value, status=status.status)
@@ -59,9 +62,9 @@ def recommendation_view(record, *, as_of):
     )
     return RecommendationView(
         facts={**risk_view(record, as_of=as_of).facts, "license_status": licence},
-        score=record.risk.score,
-        band=record.risk.band,
-        factors=record.risk.factors,
+        score=risk.score if risk else None,
+        band=risk.band if risk else None,
+        factors=risk.factors if risk else [],
         conflicts=record.conflicts,
         injection_suspected=record.injection_suspected,
     )

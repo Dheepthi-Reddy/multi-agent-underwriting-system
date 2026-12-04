@@ -20,13 +20,14 @@ SECRETS = ["Sam Lee", "D1234567", "4T1B11HK5MU000001", "1986-05-14", "2004-06-01
 YOUNG_DRIVER = {"factor": "young_driver", "weight": 20, "cites": ["driver_age"], "reason": "22."}
 
 
-def _view(intake=None, enrichment=None, risk=None):
+def _view(intake=None, enrichment=None, risk=None, scored=True):
     ledger = Ledger("CASE-T", clock=lambda: datetime(2026, 12, 1, tzinfo=UTC))
     ledger.append(step="intake", kind="accepted", data=an_intake_proposal(**(intake or {})))
     ledger.append(
         step="enrichment", kind="accepted", data=an_enrichment_proposal(**(enrichment or {}))
     )
-    ledger.append(step="risk_scoring", kind="accepted", data=a_risk_proposal(**(risk or {})))
+    if scored:
+        ledger.append(step="risk_scoring", kind="accepted", data=a_risk_proposal(**(risk or {})))
     return recommendation_view(CaseRecord.from_entries(ledger.entries), as_of=AS_OF)
 
 
@@ -44,6 +45,13 @@ def test_recommendation_view_carries_the_score_and_band():
     view = _view(risk={"score": 45, "band": "medium"})
 
     assert (view.score, view.band) == (45, "medium")
+
+
+def test_recommendation_view_before_risk_scoring_has_no_score():
+    # A knocked-out case skips risk scoring: unknown, never a score of 0.
+    view = _view(enrichment={"major_violations_5y": 1}, scored=False)
+
+    assert (view.score, view.band, view.factors) == (None, None, [])
 
 
 def test_recommendation_view_carries_the_factors():

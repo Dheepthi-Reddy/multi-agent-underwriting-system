@@ -200,8 +200,9 @@ class RecommendationView(_Strict):
     conflicts and the injection flag. No identifiers, no dates, no free text from the form."""
 
     facts: dict[str, RiskFact]
-    score: int
-    band: str
+    # None when a knock-out fired after enrichment and risk scoring was skipped.
+    score: int | None
+    band: str | None
     factors: list[ScoredFactor]
     conflicts: list[Conflict]
     injection_suspected: bool

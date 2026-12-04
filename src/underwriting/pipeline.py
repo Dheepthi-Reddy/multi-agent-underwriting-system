@@ -2,6 +2,8 @@
 
 A fixed prompt chain. Each step goes through the gatekeeper, inside a tracer agent block, and
 its view is built from the ledger when the step starts. A step that escalates stops the case.
+Knock-outs need only enrichment's facts, so they are checked before risk scoring: a case that
+will be denied anyway is not scored, and pays for no risk call.
 """
 
 from dataclasses import dataclass, field
@@ -12,6 +14,7 @@ from underwriting.agents.recommendation import recommendation_agent
 from underwriting.agents.risk_scoring import risk_scoring_agent
 from underwriting.gatekeeper import submit
 from underwriting.record import CaseRecord
+from underwriting.rules import knockouts
 from underwriting.views import enrichment_view, recommendation_view, risk_view
 
 
@@ -55,6 +58,8 @@ def run_case(case_id, application, *, llms, lookups, rulebook, as_of, tracer, le
         ),
     }
     for step, run in steps.items():
+        if step == "risk_scoring" and knockouts(recommendation_view(record(), as_of=as_of)):
+            continue
         with tracer.agent(step):
             accepted = submit(ledger, step, lambda *, feedback, run=run: run(feedback))
         if accepted is None:
