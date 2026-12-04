@@ -3,7 +3,15 @@
 It proposes; it never commits. The gatekeeper decides what enters the case record.
 """
 
+import re
+
+from pydantic import ValidationError
+
+from underwriting.llm import InvalidLLMOutput
 from underwriting.schemas import IntakeFacts, IntakeProposal
+
+# A reply wrapped in one ```json fence and nothing else. Prose around the JSON is still rejected.
+_JSON_FENCE = re.compile(r"^```(?:json)?\s*\n(?P<body>.*)\n```$", re.DOTALL)
 
 SYSTEM_PROMPT = """You extract facts from a private passenger car insurance application.
 
@@ -31,10 +39,28 @@ Rules:
 def intake_agent(raw_application, *, llm):
     """One model call. Returns the proposed facts with the call's token usage."""
     response = llm(SYSTEM_PROMPT, raw_application)
-    facts = IntakeFacts.model_validate_json(response.text)
+    facts = _parse(response.text)
     return IntakeProposal(
         **facts.model_dump(),
         input_tokens=response.input_tokens,
         output_tokens=response.output_tokens,
         model=response.model,
+    )
+
+
+def _parse(text):
+    """Validate the reply against IntakeFacts, or raise InvalidLLMOutput saying what is wrong."""
+    fenced = _JSON_FENCE.match(text.strip())
+    body = fenced.group("body") if fenced else text
+    try:
+        return IntakeFacts.model_validate_json(body)
+    except ValidationError as error:
+        raise InvalidLLMOutput(_reasons(error)) from error
+
+
+def _reasons(error):
+    """One line per problem, e.g. 'annual_mileage: Field required; vehicle.colour: Extra ...'."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in item['loc']) or 'reply'}: {item['msg']}"
+        for item in error.errors()
     )
