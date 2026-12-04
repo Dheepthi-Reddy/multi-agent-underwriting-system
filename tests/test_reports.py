@@ -73,7 +73,9 @@ def test_case_summary_sums_the_agent_durations():
 
 def test_case_summary_counts_model_calls():
     # Attempts, not agents: a retried call costs time even when it costs no tokens.
-    assert case_summary(SPANS)["calls"] == 2
+    timed_out = _attempt("risk_scoring", "claude-opus-5-5", status="error", cost=0.0)
+
+    assert case_summary([timed_out, *SPANS])["calls"] == 3
 
 
 def test_case_summary_sums_tokens():
