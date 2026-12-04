@@ -1,0 +1,11 @@
+{
+  "B4820193": {"license_status": "valid", "violations": []},
+  "C7730415": {
+    "license_status": "valid",
+    "violations": [
+      {"type": "dui", "date": "2024-09-14"},
+      {"type": "speeding", "date": "2025-06-02"}
+    ]
+  },
+  "E5096271": {"license_status": "valid", "violations": []}
+}
