@@ -1,4 +1,7 @@
-"""The shapes agents propose. Pydantic checks every model reply against these in code."""
+"""Shapes checked in code: what agents propose, and the lookup records code reads.
+
+Pydantic checks every model reply and every lookup file against these.
+"""
 
 from datetime import date
 from typing import Literal
@@ -40,3 +43,33 @@ class IntakeProposal(IntakeFacts):
     input_tokens: int
     output_tokens: int
     model: str
+
+
+# ---------- lookup records (data/lookups/*.json) ----------
+
+
+class Violation(_Strict):
+    type: Literal["speeding", "dui", "reckless", "distracted", "other"]
+    date: date
+
+
+class MVRRecord(_Strict):
+    """A motor vehicle record: the state's driving record for one licence."""
+
+    license_status: Literal["valid", "suspended", "revoked"]
+    violations: list[Violation]
+
+
+class Claim(_Strict):
+    date: date
+    at_fault: bool
+    amount_usd: NonNegativeInt
+
+
+class VehicleRecord(_Strict):
+    """What the VIN lookup knows about a vehicle."""
+
+    year: int
+    make: str
+    model: str
+    body_type: Literal["sedan", "hatchback", "wagon", "suv", "minivan", "truck", "coupe", "sports"]
