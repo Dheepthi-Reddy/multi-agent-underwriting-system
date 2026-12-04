@@ -20,6 +20,8 @@ INVALID_RULEBOOKS = [
     {"id": "no-bands", "rulebook": a_rulebook_without("bands")},
     {"id": "no-factors", "rulebook": a_rulebook_with("factors", {})},
     {"id": "bands-not-rising", "rulebook": a_rulebook_with("bands.medium", 30)},
+    # Two bands with the same top: the second could never be reached.
+    {"id": "bands-level", "rulebook": a_rulebook_with("bands.medium", 39)},
     {"id": "bands-not-ending-at-100", "rulebook": a_rulebook_with("bands.high", 90)},
     {"id": "band-below-0", "rulebook": a_rulebook_with("bands.low", -1)},
     {
@@ -31,6 +33,10 @@ INVALID_RULEBOOKS = [
     {
         "id": "less-than-a-word",
         "rulebook": a_rulebook_with("factors.young_driver.when.value", "young"),
+    },
+    {
+        "id": "less-than-a-list",
+        "rulebook": a_rulebook_with("factors.young_driver.when.value", [25]),
     },
     {"id": "in-without-a-list", "rulebook": a_rulebook_with("factors.sports_car.when.value", "x")},
     {
