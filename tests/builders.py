@@ -4,6 +4,7 @@ The applicant here is invented and appears in no mock case, so unit tests never 
 the golden cases or their expected outcomes.
 """
 
+import copy
 import json
 
 _RAW_APPLICATION = (
@@ -29,6 +30,27 @@ _INTAKE_REPLY = {
     "injection_suspected": False,
 }
 
+
+# The same applicant as a structured application (data/applications/*.json shape).
+_APPLICATION_FORM = {
+    "applicant": {
+        "name": "Sam Lee",
+        "date_of_birth": "1986-05-14",
+        "address": "12 Elm Street, San Francisco, CA 94107",
+    },
+    "license": {"number": "D1234567", "state": "CA", "licensed_since": "2004-06-01"},
+    "vehicle": {
+        "year": 2021,
+        "make": "Toyota",
+        "model": "Camry",
+        "vin": "4T1B11HK5MU000001",
+        "annual_mileage": 12000,
+        "primary_use": "commute",
+    },
+    "disclosures": {"accidents_5y": 0, "violations_5y": 0},
+    "coverage": {"liability": "100/300/100", "collision_deductible": 500},
+    "statement": "I drive to the office on weekdays and run errands at the weekend. No accidents.",
+}
 
 # Lookup records for the same applicant, in the shape of the data/lookups/*.json files.
 _MVR_RECORD = {"license_status": "valid", "violations": []}
@@ -57,6 +79,16 @@ _CONFLICT = {
 def an_application():
     """The raw application text, exactly as an applicant or broker would send it."""
     return _RAW_APPLICATION
+
+
+def an_application_form(**sections):
+    """The structured application as a dict. Override a whole section, e.g. vehicle={...}."""
+    return {**copy.deepcopy(_APPLICATION_FORM), **sections}
+
+
+def a_form_section(name, **overrides):
+    """One section of the application form with fields overridden, e.g. ("license", number=None)."""
+    return {**_APPLICATION_FORM[name], **overrides}
 
 
 def a_vehicle(**overrides):
