@@ -45,7 +45,10 @@ def test_identifiers_lists_name_birth_date_licence_vin_and_address():
 def test_identifiers_skip_a_blank_field():
     form = an_application_form(license=a_form_section("license", number=None))
 
-    assert "D1234567" not in identifiers(parse_application(form))
+    # Not even as the text "None": the list holds only real values.
+    expected = [value for value in BUILDER_IDENTIFIERS if value != "D1234567"]
+
+    assert identifiers(parse_application(form)) == expected
 
 
 # ---------- mask_identifiers ----------

@@ -67,4 +67,12 @@ def load_application(path):
 
 
 def identifiers(application):
-    raise NotImplementedError
+    """The values that identify the applicant, for masking in traces. Blank fields are skipped."""
+    values = [
+        application.applicant.name,
+        application.applicant.date_of_birth,
+        application.license.number,
+        application.vehicle.vin,
+        application.applicant.address,
+    ]
+    return [str(value) for value in values if value is not None]
