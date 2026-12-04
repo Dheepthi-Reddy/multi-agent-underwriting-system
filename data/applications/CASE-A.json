@@ -1,0 +1,19 @@
+{
+  "applicant": {
+    "name": "Taylor Brooks",
+    "date_of_birth": "1986-01-17",
+    "address": "48 Orchard Lane, Sacramento, CA 95818"
+  },
+  "license": {"number": "B4820193", "state": "CA", "licensed_since": "2004-02-03"},
+  "vehicle": {
+    "year": 2021,
+    "make": "Honda",
+    "model": "Accord",
+    "vin": "1HGCV1F30MA000101",
+    "annual_mileage": 11000,
+    "primary_use": "commute"
+  },
+  "disclosures": {"accidents_5y": 0, "violations_5y": 0},
+  "coverage": {"liability": "100/300/100", "collision_deductible": 500},
+  "statement": "I drive about 25 minutes each way to the office and use the car for weekend errands. No accidents or tickets in the last five years."
+}

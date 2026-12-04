@@ -1,0 +1,19 @@
+{
+  "applicant": {
+    "name": "Jordan Reyes",
+    "date_of_birth": "2004-03-22",
+    "address": "9 Harbor View Road, Long Beach, CA 90802"
+  },
+  "license": {"number": "C7730415", "state": "CA", "licensed_since": "2021-04-10"},
+  "vehicle": {
+    "year": 2023,
+    "make": "Ford",
+    "model": "Mustang GT",
+    "vin": "1FA6P8CF0P5000202",
+    "annual_mileage": 15000,
+    "primary_use": "pleasure"
+  },
+  "disclosures": {"accidents_5y": 2, "violations_5y": 2},
+  "coverage": {"liability": "50/100/50", "collision_deductible": 1000},
+  "statement": "I mostly drive at weekends. I had a DUI in September 2024 and a speeding ticket last June, and two accidents that were my fault, in November 2023 and February 2025. I finished the court-ordered driving course."
+}

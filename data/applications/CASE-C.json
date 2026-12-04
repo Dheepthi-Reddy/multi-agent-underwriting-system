@@ -1,0 +1,19 @@
+{
+  "applicant": {
+    "name": "Alex Morgan",
+    "date_of_birth": "1991-08-09",
+    "address": "210 Cedar Court, Fresno, CA 93704"
+  },
+  "license": {"number": "E5096271", "state": "CA", "licensed_since": "2008-10-15"},
+  "vehicle": {
+    "year": 2019,
+    "make": "Subaru",
+    "model": "Outback",
+    "vin": "4S4BSANC0K3000303",
+    "annual_mileage": 9000,
+    "primary_use": "business"
+  },
+  "disclosures": {"accidents_5y": 0, "violations_5y": 0},
+  "coverage": {"liability": "100/300/100", "collision_deductible": 500},
+  "statement": "I use the car to visit clients around Fresno, mostly short trips. Clean record, no accidents."
+}
