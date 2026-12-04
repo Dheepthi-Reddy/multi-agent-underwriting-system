@@ -5,7 +5,7 @@ import pytest
 from tests.builders import a_vehicle, an_application, an_intake_reply
 from underwriting.agents.intake import intake_agent
 from underwriting.llm import InvalidLLMOutput
-from underwriting.llm.fake import stub_llm
+from underwriting.llm.fake import RecordingLLM, stub_llm
 
 # Each test overrides a field with a value that differs from the builder's default,
 # so a hard-coded or default value cannot pass by accident.
@@ -21,6 +21,25 @@ INVALID_REPLIES = [
     {"id": "unknown-primary-use", "reply": an_intake_reply(primary_use="racing")},
     {"id": "unexpected-gender-field", "reply": an_intake_reply(gender="female")},
     {"id": "unexpected-vehicle-field", "reply": an_intake_reply(vehicle=a_vehicle(colour="red"))},
+]
+
+# Code decides what is missing from the nulls, whatever list the model sends.
+MISSING_FIELDS = [
+    {
+        "id": "null-licence-not-listed",
+        "reply": an_intake_reply(license_number=None, missing_fields=[]),
+        "expected": ["license_number"],
+    },
+    {
+        "id": "null-vin-not-listed",
+        "reply": an_intake_reply(vehicle=a_vehicle(vin=None), missing_fields=[]),
+        "expected": ["vehicle.vin"],
+    },
+    {
+        "id": "present-mileage-listed",
+        "reply": an_intake_reply(annual_mileage=12000, missing_fields=["annual_mileage"]),
+        "expected": [],
+    },
 ]
 
 
@@ -83,3 +102,34 @@ def test_intake_agent_missing_key_error_names_the_field():
 
     with pytest.raises(InvalidLLMOutput, match="annual_mileage"):
         intake_agent(an_application(), llm=llm)
+
+
+# ---------- intake_agent: missing fields ----------
+
+
+@pytest.mark.parametrize("case", MISSING_FIELDS, ids=lambda c: c["id"])
+def test_intake_agent_missing_fields_follow_the_nulls(case):
+    proposal = intake_agent(an_application(), llm=stub_llm(case["reply"]))
+
+    assert proposal.missing_fields == case["expected"]
+
+
+# ---------- intake_agent: prompt ----------
+
+
+def test_intake_agent_prompt_wraps_application_in_tags():
+    # The tags mark the application as data, so instructions inside it are easier to ignore.
+    llm = RecordingLLM(an_intake_reply())
+
+    intake_agent(an_application(), llm=llm)
+
+    assert f"<application>\n{an_application()}\n</application>" in llm.prompts[0]
+
+
+def test_intake_agent_prompt_includes_feedback_reason():
+    # On a rerun the gatekeeper passes back what was wrong with the last reply.
+    llm = RecordingLLM(an_intake_reply())
+
+    intake_agent(an_application(), llm=llm, feedback=["annual_mileage: Field required"])
+
+    assert "annual_mileage: Field required" in llm.prompts[0]
