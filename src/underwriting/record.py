@@ -19,7 +19,8 @@ _NOT_FACTS = {
     "output_tokens",
     "model",
 }
-RECORD_COUNTS = ("at_fault_claims_5y", "violations_5y", "major_violations_5y")
+# The facts enrichment takes from the records: verified, or missing when no record was found.
+RECORD_FACTS = ("at_fault_claims_5y", "violations_5y", "major_violations_5y", "vehicle_body_type")
 # The fact each conflict contradicts.
 CONFLICT_FACT = {
     "disclosed_accidents_5y": "disclosed_accidents_5y",
@@ -69,7 +70,7 @@ def _apply_intake(record, data):
 
 def _apply_enrichment(record, data):
     proposal = EnrichmentProposal.model_validate(data)
-    for name in RECORD_COUNTS:
+    for name in RECORD_FACTS:
         value = getattr(proposal, name)
         status = "missing" if value is None else "verified"
         record.facts[name] = Fact(id=name, value=value, source="records", status=status)
