@@ -14,6 +14,19 @@ VIN = "4T1B11HK5MU000001"
 AS_OF = date(2026, 12, 1)
 
 
+class _LookupsThatMustNotRun:
+    """Fails the test if any lookup is made: for cases where there is nothing to look up."""
+
+    def mvr(self, license_number):
+        raise AssertionError(f"MVR lookup made with {license_number!r}")
+
+    def claims(self, license_number):
+        raise AssertionError(f"claims lookup made with {license_number!r}")
+
+    def vehicle(self, vin):
+        raise AssertionError(f"vehicle lookup made with {vin!r}")
+
+
 def _record(**intake_overrides):
     ledger = Ledger("CASE-T", clock=lambda: datetime(2026, 12, 1, tzinfo=UTC))
     ledger.append(step="intake", kind="accepted", data=an_intake_proposal(**intake_overrides))
@@ -98,8 +111,21 @@ def test_enrichment_view_unknown_licence_has_no_mvr():
     assert _view(lookups=_lookups(mvr={"OTHER": an_mvr_record()})).mvr is None
 
 
+def test_enrichment_view_licence_without_claims_history_has_no_claims():
+    # No history found is unknown, not an empty (clean) history.
+    assert _view(lookups=_lookups(claims={"OTHER": [a_claim()]})).claims is None
+
+
+def test_enrichment_view_missing_identifiers_run_no_lookup():
+    # No licence number or VIN means no lookup at all, not a lookup of None.
+    record = _record(license_number=None, vehicle=a_vehicle(vin=None))
+
+    view = enrichment_view(record, _LookupsThatMustNotRun(), as_of=AS_OF)
+
+    assert view.mvr is None
+
+
 def test_enrichment_view_missing_licence_number_has_no_mvr():
-    # No licence number means no lookup, not a lookup of None.
     assert _view(record=_record(license_number=None)).mvr is None
 
 
