@@ -136,6 +136,45 @@ def a_model_config_without(path):
     return config
 
 
+# A rulebook in the shape of config/rulebook.toml: the real bands, two invented factors.
+_RULEBOOK = {
+    "bands": {"low": 39, "medium": 69, "high": 100},
+    "factors": {
+        "young_driver": {
+            "description": "Driver under 25",
+            "when": {"fact": "driver_age", "op": "<", "value": 25},
+            "weight": [15, 25],
+        },
+        "sports_car": {
+            "description": "High-performance vehicle",
+            "when": {"fact": "vehicle_body_type", "op": "in", "value": ["sports"]},
+            "weight": [10, 20],
+        },
+    },
+}
+
+
+def a_rulebook():
+    """The rulebook as a dict: three bands and two factors."""
+    return copy.deepcopy(_RULEBOOK)
+
+
+def a_rulebook_with(path, value):
+    """The rulebook with one value set, by dotted path, e.g. ("bands.low", 50)."""
+    rulebook = a_rulebook()
+    *parents, key = path.split(".")
+    _walk(rulebook, parents)[key] = value
+    return rulebook
+
+
+def a_rulebook_without(path):
+    """The rulebook with one key removed, by dotted path, e.g. "factors.sports_car.weight"."""
+    rulebook = a_rulebook()
+    *parents, key = path.split(".")
+    del _walk(rulebook, parents)[key]
+    return rulebook
+
+
 def _walk(data, keys):
     for key in keys:
         data = data[key]
