@@ -47,11 +47,11 @@ A **fixed prompt-chaining workflow** (Anthropic, "Building Effective Agents"), n
 
 ### Agents
 
-The intake signature is the one the lab gives: `intake_agent(raw_application, *, llm, feedback=())`. The other agents take a view: `<name>_agent(view, *, llm, feedback=())`.
+Intake takes the application form (`data/applications/CASE-*.json`): `intake_agent(application, *, llm, feedback=())`. The other agents take a view: `<name>_agent(view, *, llm, feedback=())`.
 
 | Agent | Reads | LLM proposes | Code decides |
 |---|---|---|---|
-| intake | The raw application, including free text | Applicant, licence, vehicle, mileage, use, disclosed accidents and violations, coverage; missing fields; an injection flag | Schema and cross-field checks; computes age; facts become `self_reported` or `missing` |
+| intake | Only the form's free-text `statement`, in `<statement>` tags. No identifier reaches the model. | What the statement mentions (accidents, violations, claims), each with an exact quote; an injection flag | Every fact is read from the form by code; the form is checked against a strict schema; missing fields are listed; each quote must appear in the statement word for word; facts become `self_reported` or `missing` |
 | enrichment | Disclosed counts, vehicle, years licensed, plus results of the three lookups (MVR, claims history, VIN) that **code** ran with the licence number and VIN | Which disclosed values the records contradict | Lookup facts are `verified`; conflicts are checked against the actual counts; DUI is classified as major |
 | risk_scoring | Facts with their statuses; the factor catalogue. No free text, no identifiers. | Factors, each with a weight and cited fact IDs | Weight in its allowed range; facts exist; sums the score; assigns the band |
 | recommendation | Score, band, fired rules, factors, conflicts, flags | A decision and a rationale citing rule and fact IDs | Knock-out and refer rules; precedence (section 4) |
@@ -91,12 +91,19 @@ The factor catalogue, weight ranges and bands (low 0–39, medium 40–69, high 
 
 ## 6. Models (`config/models.toml`)
 
-| Tier | Steps | Model | Price per MTok (in / out) |
-|---|---|---|---|
-| fast | intake, enrichment | `claude-sonnet-5-5` | $2.00 / $10.00 |
-| strong | risk_scoring, recommendation | `claude-opus-5-5` | $4.00 / $20.00 |
+| Tier | Steps | Primary → fallback | Effort | Timeout |
+|---|---|---|---|---|
+| fast | intake, enrichment | `claude-sonnet-5-5` → `claude-opus-5-5` | low | 30 s |
+| strong | risk_scoring, recommendation | `claude-opus-5-5` → `claude-sonnet-5-5` | medium | 60 s |
 
-Prices are recorded with `checked_on = 2026-12-03` and the source URL of the official pricing page. **Thinking is set explicitly per tier:** Sonnet 5.5 runs with thinking off (`between_tools`) at effort `low`. Opus 5.5 cannot turn thinking off, so it runs adaptive thinking at effort `low`, and its thinking tokens are billed as output. Config is validated at startup: an invalid thinking setting for a model, a missing key or an unknown provider fails before any case runs.
+Prices per million tokens: Sonnet 5.5 $2.00 in / $10.00 out, Opus 5.5 $4.00 / $20.00. They are recorded with `checked_on = 2026-12-04` and the URL of the official pricing page. **Thinking is set per model:** Sonnet 5.5 runs with thinking off (`between_tools`). Opus 5.5 cannot turn thinking off, so no thinking setting is sent, and its thinking tokens are billed as output. The config is checked when it is loaded, before any case runs. A run fails if:
+- an agent has no tier;
+- a tier model has no price;
+- a fallback is the same model as its primary;
+- the thinking setting is invalid (`disabled` is a 400 on Sonnet 5.5);
+- the API key is missing.
+
+Cost per case, real-time against batch, and the conclusion are in [COST_LATENCY.md](COST_LATENCY.md).
 
 | Change | Files touched |
 |---|---|

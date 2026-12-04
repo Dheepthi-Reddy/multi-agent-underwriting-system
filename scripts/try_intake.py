@@ -10,6 +10,7 @@ Calls the paid Anthropic API: one call per case (more only if one is retried), w
 """
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -19,28 +20,19 @@ from dotenv import load_dotenv
 from underwriting.agents.intake import intake_agent
 from underwriting.applications import load_application
 from underwriting.llm import LLMError
-from underwriting.llm.anthropic_adapter import AnthropicLLM, anthropic_client
-from underwriting.llm.resilient import ResilientLLM
+from underwriting.model_config import llm_for, load_model_config, require_api_key
 
-APPLICATIONS = Path(__file__).resolve().parents[1] / "data" / "applications"
+ROOT = Path(__file__).resolve().parents[1]
+APPLICATIONS = ROOT / "data" / "applications"
 CASES = ["CASE-A", "CASE-B", "CASE-C"]
 USAGE = {"input_tokens", "output_tokens", "model"}
 
 
-def build_llm():
-    """Fast tier for intake: Sonnet 5.5 with thinking off, Opus 5.5 as the fallback."""
-    client = anthropic_client(timeout=60.0)
-    primary = AnthropicLLM(
-        "claude-sonnet-5-5", client=client, effort="low", thinking={"type": "between_tools"}
-    )
-    # Opus 5.5 always thinks (adaptive), and thinking counts towards max_tokens.
-    fallback = AnthropicLLM("claude-opus-5-5", client=client, effort="low", max_tokens=4096)
-    return ResilientLLM(primary=primary, fallback=fallback)
-
-
 def main(case_ids):
     load_dotenv()
-    llm = build_llm()
+    require_api_key(os.environ)
+    # Intake's tier in config/models.toml: Sonnet 5.5 with thinking off, Opus 5.5 as fallback.
+    llm = llm_for("intake", load_model_config(ROOT / "config" / "models.toml"))
     for case_id in case_ids:
         application = load_application(APPLICATIONS / f"{case_id}.json")
         started = time.monotonic()

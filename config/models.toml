@@ -1,0 +1,47 @@
+# Which model each agent calls, its fallback, and what every token costs.
+# Read by underwriting.model_config and checked when loaded: a missing price, an agent
+# without a tier or a fallback equal to its primary stops the run before any paid call.
+
+[pricing]
+# Check the prices on this page again before quoting any cost; update both lines together.
+checked_on = 2026-12-04
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+# The Message Batches API bills every token at half the standard price.
+batch_discount = 0.5
+
+# Prices in $ per million tokens.
+[models.claude-sonnet-5-5]
+input_per_mtok = 2.00
+output_per_mtok = 10.00
+cache_read_per_mtok = 0.10
+max_tokens = 2048
+# Thinking off. {"type": "disabled"} is a 400 on Sonnet 5.5; "between_tools" is the way.
+thinking = "between_tools"
+
+[models.claude-opus-5-5]
+input_per_mtok = 4.00
+output_per_mtok = 20.00
+cache_read_per_mtok = 0.20
+# Opus 5.5 always thinks, and thinking counts towards max_tokens: leave it room.
+max_tokens = 8192
+
+# Each tier: the model tried first (3 attempts with backoff), then its fallback (1 attempt).
+[tiers.fast]
+# Reading a form's statement and comparing records: short, well-defined work.
+primary = "claude-sonnet-5-5"
+fallback = "claude-opus-5-5"
+effort = "low"
+timeout_s = 30
+
+[tiers.strong]
+# Scoring risk and recommending a decision: the judgement calls.
+primary = "claude-opus-5-5"
+fallback = "claude-sonnet-5-5"
+effort = "medium"
+timeout_s = 60
+
+[agents]
+intake = "fast"
+enrichment = "fast"
+risk_scoring = "strong"
+recommendation = "strong"

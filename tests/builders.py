@@ -69,6 +69,79 @@ _CONFLICT = {
 }
 
 
+# A model config in the shape of config/models.toml, with made-up model ids so unit tests
+# never depend on the real models or today's prices.
+_MODEL_CONFIG = {
+    "pricing": {
+        "checked_on": "2026-12-04",
+        "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+        "batch_discount": 0.5,
+    },
+    "models": {
+        "fake-sonnet": {
+            "input_per_mtok": 2.0,
+            "output_per_mtok": 10.0,
+            "cache_read_per_mtok": 0.1,
+            "max_tokens": 1024,
+            "thinking": "between_tools",
+        },
+        "fake-opus": {
+            "input_per_mtok": 4.0,
+            "output_per_mtok": 20.0,
+            "cache_read_per_mtok": 0.2,
+            "max_tokens": 4096,
+        },
+    },
+    "tiers": {
+        "fast": {
+            "primary": "fake-sonnet",
+            "fallback": "fake-opus",
+            "effort": "low",
+            "timeout_s": 30,
+        },
+        "strong": {
+            "primary": "fake-opus",
+            "fallback": "fake-sonnet",
+            "effort": "medium",
+            "timeout_s": 60,
+        },
+    },
+    "agents": {
+        "intake": "fast",
+        "enrichment": "fast",
+        "risk_scoring": "strong",
+        "recommendation": "strong",
+    },
+}
+
+
+def a_model_config():
+    """The model config as a dict: two priced models, a fast and a strong tier, four agents."""
+    return copy.deepcopy(_MODEL_CONFIG)
+
+
+def a_model_config_with(path, value):
+    """The model config with one value set, by dotted path, e.g. ("tiers.fast.effort", "high")."""
+    config = a_model_config()
+    *parents, key = path.split(".")
+    _walk(config, parents)[key] = value
+    return config
+
+
+def a_model_config_without(path):
+    """The model config with one key removed, by dotted path, e.g. "pricing.checked_on"."""
+    config = a_model_config()
+    *parents, key = path.split(".")
+    del _walk(config, parents)[key]
+    return config
+
+
+def _walk(data, keys):
+    for key in keys:
+        data = data[key]
+    return data
+
+
 def an_application_form(**sections):
     """The structured application as a dict. Override a whole section, e.g. vehicle={...}."""
     return {**copy.deepcopy(_APPLICATION_FORM), **sections}
