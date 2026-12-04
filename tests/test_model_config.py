@@ -152,12 +152,13 @@ def test_llm_for_leaves_thinking_unset_where_the_model_has_none():
     assert _llm("intake").fallback.thinking is None
 
 
-def test_llm_for_builds_the_client_with_the_tier_timeout():
+@pytest.mark.parametrize(("agent", "timeout"), [("intake", 30), ("risk_scoring", 60)])
+def test_llm_for_builds_the_client_with_the_tier_timeout(agent, timeout):
     factory = _ClientFactory()
 
-    llm_for("risk_scoring", parse_model_config(a_model_config()), make_client=factory)
+    llm_for(agent, parse_model_config(a_model_config()), make_client=factory)
 
-    assert factory.timeouts == [60]
+    assert factory.timeouts == [timeout]
 
 
 def test_llm_for_primary_and_fallback_share_one_client():
