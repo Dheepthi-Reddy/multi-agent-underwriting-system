@@ -52,6 +52,19 @@ class FlakyLLM:
         return LLMResponse(text=self.then, input_tokens=100, output_tokens=20, model=self.model)
 
 
+class RecordingLLM:
+    """Gives the same reply to every call and keeps each prompt it was sent."""
+
+    def __init__(self, text, model="fake"):
+        self.text = text
+        self.model = model
+        self.prompts = []
+
+    def __call__(self, system, prompt):
+        self.prompts.append(prompt)
+        return LLMResponse(text=self.text, input_tokens=100, output_tokens=20, model=self.model)
+
+
 def exploding_llm(reason):
     """An LLM that must never be called: calling it fails the test with `reason`."""
 

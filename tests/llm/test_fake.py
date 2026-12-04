@@ -3,7 +3,7 @@
 import pytest
 
 from underwriting.llm import LLMTimeout
-from underwriting.llm.fake import FlakyLLM, exploding_llm, scripted_llm, stub_llm
+from underwriting.llm.fake import FlakyLLM, RecordingLLM, exploding_llm, scripted_llm, stub_llm
 
 
 def _call_through_failures(llm, failures):
@@ -67,6 +67,21 @@ def test_flaky_llm_counts_every_call():
     _call_through_failures(flaky, failures=2)
 
     assert flaky.calls == 3
+
+
+# ---------- RecordingLLM ----------
+
+
+def test_recording_llm_keeps_every_prompt_in_call_order():
+    llm = RecordingLLM("{}")
+    llm("system", "first prompt")
+    llm("system", "second prompt")
+
+    assert llm.prompts == ["first prompt", "second prompt"]
+
+
+def test_recording_llm_returns_configured_text():
+    assert RecordingLLM('{"ok": true}')("system", "prompt").text == '{"ok": true}'
 
 
 # ---------- exploding_llm ----------
