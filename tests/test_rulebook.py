@@ -48,6 +48,11 @@ INVALID_RULEBOOKS = [
     {"id": "weight-not-a-pair", "rulebook": a_rulebook_with("factors.sports_car.weight", [10])},
     {"id": "no-description", "rulebook": a_rulebook_without("factors.sports_car.description")},
     {"id": "unknown-factor-key", "rulebook": a_rulebook_with("factors.sports_car.cap", 5)},
+    {"id": "no-rules", "rulebook": a_rulebook_without("rules")},
+    {
+        "id": "zero-licensed-years",
+        "rulebook": a_rulebook_with("rules.refer_licensed_under_years", 0),
+    },
 ]
 
 # (score, band) at every boundary of the real bands: low 0-39, medium 40-69, high 70-100.
@@ -208,6 +213,10 @@ def test_triggered_lists_factors_in_rulebook_order():
 
 def test_repo_rulebook_bands():
     assert load_rulebook(REPO_RULEBOOK).bands == {"low": 39, "medium": 69, "high": 100}
+
+
+def test_repo_rulebook_refers_drivers_licensed_under_1_year():
+    assert load_rulebook(REPO_RULEBOOK).rules.refer_licensed_under_years == 1
 
 
 @pytest.mark.parametrize("case", CASE_FACTORS, ids=lambda c: c["case"])

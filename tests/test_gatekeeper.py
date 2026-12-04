@@ -4,12 +4,22 @@ from datetime import UTC, datetime
 
 import pytest
 
-from tests.builders import a_risk_proposal, an_enrichment_proposal, an_intake_proposal
+from tests.builders import (
+    a_recommendation_proposal,
+    a_risk_proposal,
+    an_enrichment_proposal,
+    an_intake_proposal,
+)
 from underwriting.gatekeeper import check_intake, submit
 from underwriting.ledger import Ledger
 from underwriting.llm import AllAttemptsFailed, Attempt, InvalidLLMOutput, LLMRequestRejected
 from underwriting.record import CaseRecord
-from underwriting.schemas import EnrichmentProposal, IntakeProposal, RiskProposal
+from underwriting.schemas import (
+    EnrichmentProposal,
+    IntakeProposal,
+    RecommendationProposal,
+    RiskProposal,
+)
 
 FOUR_FAILED_ATTEMPTS = [Attempt("primary-model", "LLMTimeout")] * 3 + [
     Attempt("fallback-model", "LLMTimeout")
@@ -214,6 +224,22 @@ def test_gatekeeper_risk_proposal_for_enrichment_raises_type_error():
 
     with pytest.raises(TypeError):
         submit(_ledger(), "enrichment", ScriptedAgent(risk_proposal))
+
+
+def test_gatekeeper_accepts_a_recommendation_proposal():
+    ledger = _ledger()
+    proposal = RecommendationProposal.model_validate(a_recommendation_proposal())
+
+    submit(ledger, "recommendation", ScriptedAgent(proposal))
+
+    assert _kinds(ledger) == ["accepted"]
+
+
+def test_gatekeeper_risk_proposal_for_recommendation_raises_type_error():
+    risk_proposal = RiskProposal.model_validate(a_risk_proposal())
+
+    with pytest.raises(TypeError):
+        submit(_ledger(), "recommendation", ScriptedAgent(risk_proposal))
 
 
 def test_gatekeeper_proposal_for_another_step_raises_type_error():
