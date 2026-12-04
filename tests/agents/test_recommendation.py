@@ -85,6 +85,22 @@ def test_recommendation_agent_knock_out_uses_no_tokens():
     assert (proposal.input_tokens, proposal.model_decision) == (0, None)
 
 
+def test_recommendation_agent_knock_out_needs_no_score():
+    view = a_recommendation_view(major_violations_5y=1, score=None, band=None)
+
+    proposal = recommendation_agent(view, llm=exploding_llm("no call"), rulebook=_rulebook())
+
+    assert proposal.decision == "deny"
+
+
+def test_recommendation_agent_unscored_case_without_a_knock_out_raises_value_error():
+    # Only a knock-out may skip risk scoring; anything else unscored is a pipeline bug.
+    view = a_recommendation_view(score=None, band=None)
+
+    with pytest.raises(ValueError, match="no knock-out fired"):
+        recommendation_agent(view, llm=exploding_llm("no call"), rulebook=_rulebook())
+
+
 # ---------- the model proposes, code decides ----------
 
 

@@ -36,7 +36,8 @@ TIMED_OUT = AllAttemptsFailed(
 
 GOLDEN = [
     {"case": "CASE-A", "decision": "approve", "rules": [], "band": "low"},
-    {"case": "CASE-B", "decision": "deny", "rules": ["KO-2"], "band": "high"},
+    # B is knocked out (KO-2) after enrichment, so it is never scored.
+    {"case": "CASE-B", "decision": "deny", "rules": ["KO-2"], "band": None},
     {"case": "CASE-C", "decision": "refer", "rules": ["RF-2"], "band": "medium"},
 ]
 
@@ -129,6 +130,33 @@ def test_run_case_b_makes_no_recommendation_call():
     assert _run("CASE-B", llms=llms).decision == "deny"
 
 
+def test_run_case_b_makes_no_risk_call():
+    # KO-2 needs only enrichment's facts: a score would change nothing, so none is paid for.
+    llms = _llms(risk_scoring=exploding_llm("risk model called for a knocked-out case"))
+
+    assert _run("CASE-B", llms=llms).decision == "deny"
+
+
+def test_run_case_knocked_out_case_skips_risk_scoring_in_the_ledger():
+    ledger = Ledger("CASE-B", clock=_clock())
+
+    _run("CASE-B", ledger=ledger)
+
+    assert [entry.step for entry in ledger.entries] == ["intake", "enrichment", "recommendation"]
+
+
+def test_run_case_knocked_out_case_traces_no_risk_scoring():
+    tracer = _tracer("CASE-B")
+
+    _run("CASE-B", tracer=tracer)
+
+    assert [span.agent for span in tracer.agent_spans] == ["intake", "enrichment", "recommendation"]
+
+
+def test_run_case_knocked_out_case_has_no_score():
+    assert _run("CASE-B").score is None
+
+
 def test_run_case_enrichment_never_sees_an_identifier():
     llm = RecordingLLM(NO_CONFLICTS)
 
@@ -208,8 +236,8 @@ def test_run_case_one_case_does_not_change_the_next():
             "CASE-A approve (score 0, low)",
         ),
         (
-            CaseResult("CASE-B", "COMPLETED", "deny", ["KO-2"], 100, "high", None),
-            "CASE-B deny (score 100, high) rules: KO-2",
+            CaseResult("CASE-B", "COMPLETED", "deny", ["RF-2"], 80, "high", None),
+            "CASE-B deny (score 80, high) rules: RF-2",
         ),
         (
             CaseResult(
@@ -217,8 +245,12 @@ def test_run_case_one_case_does_not_change_the_next():
             ),
             "CASE-C escalated: risk_scoring timed out",
         ),
+        (
+            CaseResult("CASE-B", "COMPLETED", "deny", ["KO-2"], None, None, None),
+            "CASE-B deny (not scored) rules: KO-2",
+        ),
     ],
-    ids=["approve", "deny-with-rule", "escalated"],
+    ids=["approve", "deny-with-rule", "escalated", "knocked-out"],
 )
 def test_summary_line(result, line):
     assert summary(result) == line
