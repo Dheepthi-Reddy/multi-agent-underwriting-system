@@ -91,6 +91,16 @@ def a_form_section(name, **overrides):
     return {**_APPLICATION_FORM[name], **overrides}
 
 
+def a_mention(**overrides):
+    """Something the statement brings up, with the exact words it uses."""
+    return {"topic": "accident", "quote": "No accidents.", **overrides}
+
+
+def a_statement_reply(mentions=(), injection_suspected=False):
+    """The JSON text the intake model returns after reading the statement."""
+    return json.dumps({"mentions": list(mentions), "injection_suspected": injection_suspected})
+
+
 def a_vehicle(**overrides):
     return {**_VEHICLE, **overrides}
 
