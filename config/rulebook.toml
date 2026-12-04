@@ -1,0 +1,52 @@
+# Risk factors and bands. Invented for a training lab: not real underwriting guidance.
+#
+# Read by underwriting.rulebook and checked when loaded. Code decides which factors apply,
+# from the condition in `when`; the model picks each weight within its [min, max] range and
+# cites the facts. Code sums the weights into a score (capped at 100) and assigns the band.
+# A factor may only depend on a fact the risk view holds: no identifiers, no gender.
+
+[bands]
+# The highest score in each band.
+low = 39
+medium = 69
+high = 100
+
+[factors.young_driver]
+description = "Driver under 25"
+when = { fact = "driver_age", op = "<", value = 25 }
+weight = [15, 25]
+
+[factors.inexperienced_driver]
+description = "Licensed for under 3 years"
+when = { fact = "years_licensed", op = "<", value = 3 }
+weight = [10, 20]
+
+[factors.at_fault_claims]
+description = "At-fault claims on record in the last 5 years"
+when = { fact = "at_fault_claims_5y", op = ">=", value = 1 }
+weight = [15, 30]
+
+[factors.violations]
+description = "Traffic violations on record in the last 5 years"
+when = { fact = "violations_5y", op = ">=", value = 1 }
+weight = [5, 15]
+
+[factors.major_violation]
+description = "DUI or reckless driving in the last 5 years"
+when = { fact = "major_violations_5y", op = ">=", value = 1 }
+weight = [30, 40]
+
+[factors.high_performance_vehicle]
+description = "Sports car"
+when = { fact = "vehicle_body_type", op = "in", value = ["sports"] }
+weight = [10, 20]
+
+[factors.high_mileage]
+description = "Over 15,000 miles a year"
+when = { fact = "annual_mileage", op = ">", value = 15000 }
+weight = [5, 10]
+
+[factors.business_use]
+description = "Vehicle used for business"
+when = { fact = "primary_use", op = "==", value = "business" }
+weight = [5, 10]

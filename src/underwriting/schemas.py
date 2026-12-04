@@ -81,13 +81,17 @@ class Claim(_Strict):
     amount_usd: NonNegativeInt
 
 
+BodyType = Literal["sedan", "hatchback", "wagon", "suv", "minivan", "truck", "coupe", "sports"]
+Status = Literal["verified", "self_reported", "conflicting", "missing"]
+
+
 class VehicleRecord(_Strict):
     """What the VIN lookup knows about a vehicle."""
 
     year: int
     make: str
     model: str
-    body_type: Literal["sedan", "hatchback", "wagon", "suv", "minivan", "truck", "coupe", "sports"]
+    body_type: BodyType
 
 
 # ---------- enrichment ----------
@@ -121,12 +125,65 @@ class EnrichmentReply(_Strict):
 
 
 class EnrichmentProposal(_Strict):
-    """Counts computed by code, conflicts checked by code, and what the call cost."""
+    """Counts and body type taken from the records by code, conflicts checked by code, and
+    what the call cost."""
 
     at_fault_claims_5y: int | None
     violations_5y: int | None
     major_violations_5y: int | None
+    vehicle_body_type: BodyType | None
     conflicts: list[Conflict]
     input_tokens: int
     output_tokens: int
     model: str
+
+
+# ---------- risk scoring ----------
+
+
+class RiskFact(_Strict):
+    value: int | str | None
+    status: Status
+
+
+class RiskView(_Strict):
+    """What risk scoring sees: the rulebook's facts with their statuses. No identifiers, no
+    dates of birth or licensing (they arrive as ages), no free text."""
+
+    as_of: date
+    facts: dict[str, RiskFact]
+
+    def values(self):
+        """{fact id: value}, as rulebook.triggered() reads them."""
+        return {fact_id: fact.value for fact_id, fact in self.facts.items()}
+
+
+class ScoredFactor(_Strict):
+    """One factor that applies, weighed within its range, with the facts behind the weight."""
+
+    factor: str
+    weight: int
+    cites: list[str] = Field(min_length=1)
+    reason: str
+
+
+class RiskReply(_Strict):
+    """What the risk scoring model must return. No score and no band: code computes those."""
+
+    factors: list[ScoredFactor]
+
+
+class RiskAssessment(_Strict):
+    """The checked factors, and the score and band code computed from them."""
+
+    factors: list[ScoredFactor]
+    score: int = Field(ge=0, le=100)
+    band: str
+
+
+class RiskProposal(RiskAssessment):
+    """The assessment and what the call cost. No call (nothing applied) means no model."""
+
+    input_tokens: int
+    output_tokens: int
+    model: str | None

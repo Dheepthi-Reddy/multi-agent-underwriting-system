@@ -136,6 +136,45 @@ def a_model_config_without(path):
     return config
 
 
+# A rulebook in the shape of config/rulebook.toml: the real bands, two invented factors.
+_RULEBOOK = {
+    "bands": {"low": 39, "medium": 69, "high": 100},
+    "factors": {
+        "young_driver": {
+            "description": "Driver under 25",
+            "when": {"fact": "driver_age", "op": "<", "value": 25},
+            "weight": [15, 25],
+        },
+        "sports_car": {
+            "description": "High-performance vehicle",
+            "when": {"fact": "vehicle_body_type", "op": "in", "value": ["sports"]},
+            "weight": [10, 20],
+        },
+    },
+}
+
+
+def a_rulebook():
+    """The rulebook as a dict: three bands and two factors."""
+    return copy.deepcopy(_RULEBOOK)
+
+
+def a_rulebook_with(path, value):
+    """The rulebook with one value set, by dotted path, e.g. ("bands.low", 50)."""
+    rulebook = a_rulebook()
+    *parents, key = path.split(".")
+    _walk(rulebook, parents)[key] = value
+    return rulebook
+
+
+def a_rulebook_without(path):
+    """The rulebook with one key removed, by dotted path, e.g. "factors.sports_car.weight"."""
+    rulebook = a_rulebook()
+    *parents, key = path.split(".")
+    del _walk(rulebook, parents)[key]
+    return rulebook
+
+
 def _walk(data, keys):
     for key in keys:
         data = data[key]
@@ -203,7 +242,53 @@ def an_intake_proposal(**overrides):
 def an_enrichment_proposal(**overrides):
     """An accepted enrichment proposal as the ledger stores it: clean records, no conflicts."""
     counts = {"at_fault_claims_5y": 0, "violations_5y": 0, "major_violations_5y": 0}
-    return {**counts, "conflicts": [], **_USAGE, **overrides}
+    records = {**counts, "vehicle_body_type": "sedan"}
+    return {**records, "conflicts": [], **_USAGE, **overrides}
+
+
+# What risk scoring sees for the builders' applicant: clean, nothing that triggers a factor.
+_RISK_FACTS = {
+    "driver_age": {"value": 40, "status": "self_reported"},
+    "years_licensed": {"value": 22, "status": "self_reported"},
+    "vehicle_age": {"value": 5, "status": "self_reported"},
+    "vehicle_body_type": {"value": "sedan", "status": "verified"},
+    "annual_mileage": {"value": 12000, "status": "self_reported"},
+    "primary_use": {"value": "commute", "status": "self_reported"},
+    "at_fault_claims_5y": {"value": 0, "status": "verified"},
+    "violations_5y": {"value": 0, "status": "verified"},
+    "major_violations_5y": {"value": 0, "status": "verified"},
+}
+
+
+def a_risk_view(statuses=None, **values):
+    """The risk view as a dict. Set values by fact id; set statuses with statuses={...}."""
+    facts = copy.deepcopy(_RISK_FACTS)
+    for fact_id, value in values.items():
+        facts[fact_id]["value"] = value
+    for fact_id, status in (statuses or {}).items():
+        facts[fact_id]["status"] = status
+    return {"as_of": "2026-12-01", "facts": facts}
+
+
+def a_scored_factor(**overrides):
+    """One factor as the risk model weighs it: young_driver, within its 15-25 range."""
+    return {
+        "factor": "young_driver",
+        "weight": 20,
+        "cites": ["driver_age"],
+        "reason": "The driver is 22.",
+        **overrides,
+    }
+
+
+def a_risk_reply(factors=()):
+    """The JSON text the risk scoring model returns."""
+    return json.dumps({"factors": list(factors)})
+
+
+def a_risk_proposal(**overrides):
+    """An accepted risk proposal as the ledger stores it: no factors, score 0, band low."""
+    return {"factors": [], "score": 0, "band": "low", **_USAGE, **overrides}
 
 
 def an_enrichment_reply(conflicts=()):

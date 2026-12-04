@@ -110,6 +110,17 @@ def test_enrichment_agent_no_claims_record_leaves_claim_count_unknown():
     assert _run(view={"claims": None}).at_fault_claims_5y is None
 
 
+def test_enrichment_agent_takes_body_type_from_the_vehicle_record():
+    # The applicant never states a body type; only the VIN record knows it.
+    view = {"vehicle_record": a_vehicle_record(body_type="sports")}
+
+    assert _run(view=view).vehicle_body_type == "sports"
+
+
+def test_enrichment_agent_no_vehicle_record_leaves_body_type_unknown():
+    assert _run(view={"vehicle_record": None}).vehicle_body_type is None
+
+
 # ---------- conflicts: model proposes, code checks ----------
 
 

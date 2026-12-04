@@ -8,7 +8,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from underwriting.schemas import Conflict, EnrichmentProposal, IntakeProposal
+from underwriting.schemas import (
+    Conflict,
+    EnrichmentProposal,
+    IntakeProposal,
+    RiskAssessment,
+    RiskProposal,
+)
 
 # Proposal keys that describe the call or the reply, not the applicant.
 _NOT_FACTS = {
@@ -19,7 +25,8 @@ _NOT_FACTS = {
     "output_tokens",
     "model",
 }
-RECORD_COUNTS = ("at_fault_claims_5y", "violations_5y", "major_violations_5y")
+# The facts enrichment takes from the records: verified, or missing when no record was found.
+RECORD_FACTS = ("at_fault_claims_5y", "violations_5y", "major_violations_5y", "vehicle_body_type")
 # The fact each conflict contradicts.
 CONFLICT_FACT = {
     "disclosed_accidents_5y": "disclosed_accidents_5y",
@@ -45,6 +52,7 @@ class CaseRecord(BaseModel):
     facts: dict[str, Fact] = Field(default_factory=dict)
     conflicts: list[Conflict] = Field(default_factory=list)
     injection_suspected: bool = False
+    risk: RiskAssessment | None = None
 
     @classmethod
     def from_entries(cls, entries):
@@ -69,7 +77,7 @@ def _apply_intake(record, data):
 
 def _apply_enrichment(record, data):
     proposal = EnrichmentProposal.model_validate(data)
-    for name in RECORD_COUNTS:
+    for name in RECORD_FACTS:
         value = getattr(proposal, name)
         status = "missing" if value is None else "verified"
         record.facts[name] = Fact(id=name, value=value, source="records", status=status)
@@ -77,6 +85,11 @@ def _apply_enrichment(record, data):
     for conflict in proposal.conflicts:
         fact_id = CONFLICT_FACT[conflict.field]
         record.facts[fact_id] = record.facts[fact_id].model_copy(update={"status": "conflicting"})
+
+
+def _apply_risk(record, data):
+    proposal = RiskProposal.model_validate(data)
+    record.risk = RiskAssessment(factors=proposal.factors, score=proposal.score, band=proposal.band)
 
 
 def _flatten(values, prefix=""):
@@ -88,4 +101,8 @@ def _flatten(values, prefix=""):
             yield prefix + key, value
 
 
-_APPLY = {"intake": _apply_intake, "enrichment": _apply_enrichment}
+_APPLY = {
+    "intake": _apply_intake,
+    "enrichment": _apply_enrichment,
+    "risk_scoring": _apply_risk,
+}
