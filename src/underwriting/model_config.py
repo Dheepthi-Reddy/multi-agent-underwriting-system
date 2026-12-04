@@ -98,13 +98,18 @@ def prices(config):
     }
 
 
-def llm_for(agent, config, *, make_client=anthropic_client):
-    """The agent's client: its tier's primary, retried, then its fallback. One SDK client."""
+def llm_for(agent, config, *, make_client=anthropic_client, wrap=None):
+    """The agent's client: its tier's primary, retried, then its fallback. One SDK client.
+
+    `wrap(client, fallback=...)` wraps each model separately, beneath the retries, so a
+    tracer (tracer.wrap) records every attempt, not one span for all of them.
+    """
+    wrap = wrap or (lambda client, *, fallback: client)
     tier = config.tiers[config.agents[agent]]
     client = make_client(timeout=tier.timeout_s)
     return ResilientLLM(
-        primary=_anthropic(tier.primary, tier, config, client),
-        fallback=_anthropic(tier.fallback, tier, config, client),
+        primary=wrap(_anthropic(tier.primary, tier, config, client), fallback=False),
+        fallback=wrap(_anthropic(tier.fallback, tier, config, client), fallback=True),
     )
 
 
