@@ -167,6 +167,20 @@ def test_llm_for_primary_and_fallback_share_one_client():
     assert llm.primary.client is llm.fallback.client
 
 
+def test_llm_for_wraps_primary_and_fallback_separately():
+    # The tracer records one span per attempt, so it must sit beneath the retries.
+    config = parse_model_config(a_model_config())
+
+    llm = llm_for(
+        "intake",
+        config,
+        make_client=_ClientFactory(),
+        wrap=lambda client, *, fallback: (client.model, fallback),
+    )
+
+    assert (llm.primary, llm.fallback) == (("fake-sonnet", False), ("fake-opus", True))
+
+
 def test_llm_for_unknown_agent_raises_key_error():
     with pytest.raises(KeyError, match="underwriter"):
         _llm("underwriter")
