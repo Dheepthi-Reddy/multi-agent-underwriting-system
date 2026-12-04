@@ -73,3 +73,45 @@ class VehicleRecord(_Strict):
     make: str
     model: str
     body_type: Literal["sedan", "hatchback", "wagon", "suv", "minivan", "truck", "coupe", "sports"]
+
+
+# ---------- enrichment ----------
+
+
+class EnrichmentView(_Strict):
+    """What enrichment sees: disclosures and lookup results. No name, licence number or VIN."""
+
+    as_of: date
+    disclosed_accidents_5y: NonNegativeInt | None
+    disclosed_violations_5y: NonNegativeInt | None
+    stated_vehicle_year: int | None
+    mvr: MVRRecord | None
+    claims: list[Claim] | None
+    vehicle_record: VehicleRecord | None
+
+
+class Conflict(_Strict):
+    """A disclosed value the records contradict."""
+
+    field: Literal["disclosed_accidents_5y", "disclosed_violations_5y", "vehicle_year"]
+    disclosed: int
+    on_record: int
+    explanation: str
+
+
+class EnrichmentReply(_Strict):
+    """What the enrichment model must return."""
+
+    conflicts: list[Conflict]
+
+
+class EnrichmentProposal(_Strict):
+    """Counts computed by code, conflicts checked by code, and what the call cost."""
+
+    at_fault_claims_5y: int | None
+    violations_5y: int | None
+    major_violations_5y: int | None
+    conflicts: list[Conflict]
+    input_tokens: int
+    output_tokens: int
+    model: str
