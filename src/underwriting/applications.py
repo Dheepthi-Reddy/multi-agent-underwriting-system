@@ -64,3 +64,7 @@ def parse_application(data):
 
 def load_application(path):
     return Application.model_validate_json(Path(path).read_text())
+
+
+def identifiers(application):
+    raise NotImplementedError
