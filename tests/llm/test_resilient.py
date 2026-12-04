@@ -89,6 +89,15 @@ def test_resilient_llm_backs_off_exponentially():
     assert delays == [0.5, 1.0]
 
 
+def test_resilient_llm_backoff_doubles_each_time():
+    # Three waits, because with two, linear (0.5, 1.0) and doubling (0.5, 1.0) look the same.
+    delays = []
+
+    _resilient(_primary(3), exploding_llm(NO_FALLBACK), delays, attempts=4)("system", "prompt")
+
+    assert delays == [0.5, 1.0, 2.0]
+
+
 def test_resilient_llm_two_timeouts_then_success_returns_primary_response():
     response = _resilient(_primary(2), exploding_llm(NO_FALLBACK))("system", "prompt")
 
