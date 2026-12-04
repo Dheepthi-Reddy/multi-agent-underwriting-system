@@ -30,6 +30,12 @@ _INTAKE_REPLY = {
 }
 
 
+# Lookup records for the same applicant, in the shape of the data/lookups/*.json files.
+_MVR_RECORD = {"license_status": "valid", "violations": []}
+_CLAIM = {"date": "2023-03-10", "at_fault": False, "amount_usd": 1800}
+_VEHICLE_RECORD = {"year": 2021, "make": "Toyota", "model": "Camry", "body_type": "sedan"}
+
+
 def an_application():
     """The raw application text, exactly as an applicant or broker would send it."""
     return _RAW_APPLICATION
@@ -43,3 +49,21 @@ def an_intake_reply(*, drop=(), **overrides):
     """The JSON text the model returns for an_application(), with fields overridden or dropped."""
     reply = {**_INTAKE_REPLY, **overrides}
     return json.dumps({key: value for key, value in reply.items() if key not in drop})
+
+
+def an_mvr_record(**overrides):
+    """A motor vehicle record (driving record) as the MVR lookup returns it."""
+    return {**_MVR_RECORD, **overrides}
+
+
+def a_violation(**overrides):
+    return {"type": "speeding", "date": "2024-08-02", **overrides}
+
+
+def a_claim(**overrides):
+    return {**_CLAIM, **overrides}
+
+
+def a_vehicle_record(**overrides):
+    """A vehicle as the VIN lookup returns it."""
+    return {**_VEHICLE_RECORD, **overrides}
