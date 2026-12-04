@@ -38,26 +38,26 @@ Good: a failure names the exact field the agent got wrong.
 def test_intake_agent_extracts_annual_mileage():
     reply = an_intake_reply(annual_mileage=12000)
 
-    proposal = intake_agent(an_application(), llm=_stub_llm(reply))
+    proposal = intake_agent(an_application(), llm=stub_llm(reply))
 
     assert proposal.annual_mileage == 12000
 
 def test_intake_agent_extracts_disclosed_accident_count():
     reply = an_intake_reply(disclosed_accidents_5y=0)
 
-    proposal = intake_agent(an_application(), llm=_stub_llm(reply))
+    proposal = intake_agent(an_application(), llm=stub_llm(reply))
 
     assert proposal.disclosed_accidents_5y == 0
 
 def test_intake_agent_records_token_usage_from_llm():
-    assert intake_agent(an_application(), llm=_stub_llm(an_intake_reply(), input_tokens=100)).input_tokens == 100
+    assert intake_agent(an_application(), llm=stub_llm(an_intake_reply(), input_tokens=100)).input_tokens == 100
 ```
 
 Bad: one test, many asserts. The first failure hides the rest.
 
 ```python
 def test_intake_agent():
-    proposal = intake_agent(an_application(), llm=_stub_llm(an_intake_reply()))
+    proposal = intake_agent(an_application(), llm=stub_llm(an_intake_reply()))
     assert proposal.annual_mileage == 12000
     assert proposal.disclosed_accidents_5y == 0
     assert proposal.input_tokens == 100
@@ -78,7 +78,7 @@ def test_intake_agent():
 ```python
 def test_intake_agent_malformed_json_raises_invalid_llm_output():
     with pytest.raises(InvalidLLMOutput):
-        intake_agent(an_application(), llm=_stub_llm("Sure! Here is the applicant: {age: 32"))
+        intake_agent(an_application(), llm=stub_llm("Sure! Here is the applicant: {age: 32"))
 ```
 
 A gatekeeper rejection is a return value, not an exception, so test its fields:
@@ -95,11 +95,10 @@ def test_submit_risk_weight_above_allowed_range_is_rejected():
 For "dependency is never called", use an exploding fake. Knock-out rules live in code, so the LLM is not consulted when a rule already decides:
 
 ```python
-def _exploding_llm(system, prompt):
-    raise AssertionError("LLM should not be called when KO-1 (suspended licence) has fired")
-
 def test_recommendation_agent_suspended_license_does_not_call_llm():
-    recommendation_agent(a_recommendation_view(fired_rules=["KO-1"]), llm=_exploding_llm)  # raises if called
+    llm = exploding_llm("LLM should not be called when KO-1 (suspended licence) has fired")
+
+    recommendation_agent(a_recommendation_view(fired_rules=["KO-1"]), llm=llm)  # raises if called
 ```
 
 Pair it with a separate test for the return value (`test_recommendation_agent_suspended_license_denies_with_reason_code`). Never fold both into one test.
@@ -137,7 +136,7 @@ Multi-step tests: blank line between Arrange, Act and Assert.
 
 ```python
 def test_pipeline_committed_risk_score_lands_in_case_record():
-    llm = _scripted_llm(replies_for("case_b"))
+    llm = scripted_llm(replies_for("case_b"))
     tracer = Tracer(clock=_fake_clock())
 
     case = run_case(an_application("case_b"), llm=llm, lookups=lookups_for("case_b"), tracer=tracer)
@@ -177,24 +176,26 @@ Name builders `a_...` / `an_...` so a test reads as a sentence: `a_risk_proposal
 
 ### Fakes
 
-Production code takes its dependencies as arguments: `llm`, `lookups`, `clock`, `sleep`. Tests pass tiny deterministic fakes from `tests/fakes.py`.
+Production code takes its dependencies as arguments: `llm`, `lookups`, `clock`, `sleep`. Tests pass tiny deterministic fakes.
+
+**Fakes live in `src/underwriting/llm/fake.py`** (`stub_llm`, `scripted_llm`, `FlakyLLM`, `exploding_llm`, and in Stage 11 the fault injector the demo script uses). They are tested by `tests/llm/test_fake.py`, including the sanity tests that prove each fake really produces the failure a feature must absorb. Only tests and the demo script import `underwriting.llm.fake`; agents, the gatekeeper and the pipeline never do (an architecture test enforces it). `fake.py` is not re-exported from `underwriting.llm`.
 
 | Kind | Purpose | Example in this project |
 |---|---|---|
-| **Stub** | fixed return | `_stub_llm(an_intake_reply())` returns one `LLMResponse` |
-| **Scripted fake** | different reply per call, in order | `_scripted_llm(replies_for("case_b"))` for the full pipeline |
+| **Stub** | fixed return | `stub_llm(an_intake_reply())` returns one `LLMResponse` |
+| **Scripted fake** | different reply per call, in order | `scripted_llm(replies_for("case_b"))` for the full pipeline |
 | **Flaky fake** | fault injection | `FlakyLLM(fail_times=2, error=LLMTimeout, then=a_risk_reply())` |
 | **Spy** | records calls for one assert | sleep spy that records backoff delays; LLM spy that records prompts |
 | **Exploding fake** | proves a call never happens | LLM that raises `AssertionError` with a reason |
 | **Fake lookup** | deterministic external data | `lookups_for("case_c")`: claims history returns one at-fault claim from 2024 |
 
 ```python
-def _stub_llm(text, input_tokens=100, output_tokens=20, model="fake"):
+def stub_llm(text, input_tokens=100, output_tokens=20, model="fake"):
     def llm(system, prompt):
         return LLMResponse(text=text, input_tokens=input_tokens, output_tokens=output_tokens, model=model)
     return llm
 
-def _scripted_llm(texts):
+def scripted_llm(texts):
     replies = iter(texts)
     def llm(system, prompt):
         return LLMResponse(text=next(replies), input_tokens=100, output_tokens=20, model="fake")
@@ -218,7 +219,7 @@ Spy on sleep, so backoff is tested without waiting:
 def test_resilient_llm_backs_off_exponentially():
     delays = []
     flaky = FlakyLLM(fail_times=2, error=LLMTimeout, then=a_risk_reply())
-    llm = ResilientLLM(primary=flaky, fallback=_exploding_llm, attempts=3, base_delay=0.5, sleep=delays.append)
+    llm = ResilientLLM(primary=flaky, fallback=exploding_llm("fallback must not be called"), attempts=3, base_delay=0.5, sleep=delays.append)
 
     llm("system", "prompt")
 
@@ -254,7 +255,7 @@ markers = [
 
 Each agent gets one slow twin against the real model, prefixed `test_real_`. This is the lab's "confirm it produces reasonable output" test; fake-LLM tests only prove our code.
 
-### Golden expectations (`tests/golden/expectations.toml`)
+### Golden expectations (`golden/expectations.toml`)
 
 The model picks factors and weights, so a live score varies between runs. Live tests assert **properties, ranges and sets**, never exact numbers or wording. Expectations are worked out by hand from `config/rulebook.toml` and live only here:
 
@@ -432,7 +433,7 @@ The expected outcome of every mock case is known, so the pipeline must be unable
 **Leak scans:**
 
 - [ ] no file under `src/` or `prompts/` contains a mock case ID (`CASE-A`, `CASE-B`, `CASE-C`) or an applicant name from the mock data
-- [ ] nothing under `src/` imports or opens anything under `tests/` (including `tests/golden/`)
+- [ ] nothing under `src/` imports or opens anything under `tests/` or `golden/`
 - [ ] no branch in `src/` depends on which case is running; faults come from injected fakes or the demo script's wrapper
 - [ ] prompts receive rule values from the rulebook at run time, not pasted into prompt text
 
@@ -446,9 +447,9 @@ The expected outcome of every mock case is known, so the pipeline must be unable
 
 ```python
 def test_pipeline_renamed_applicant_gets_same_decision():
-    original = run_case(an_application("case_c"), llm=_scripted_llm(replies_for("case_c")), lookups=lookups_for("case_c"))
+    original = run_case(an_application("case_c"), llm=scripted_llm(replies_for("case_c")), lookups=lookups_for("case_c"))
 
-    renamed = run_case(an_application("case_c", name="Jordan Fairweather"), llm=_scripted_llm(replies_for("case_c")),
+    renamed = run_case(an_application("case_c", name="Jordan Fairweather"), llm=scripted_llm(replies_for("case_c")),
                        lookups=lookups_for("case_c"))
 
     assert renamed.recommendation["decision"] == original.recommendation["decision"]
@@ -457,18 +458,21 @@ def test_pipeline_renamed_applicant_gets_same_decision():
 ## 10. File layout
 
 ```
+golden/
+  expectations.toml           # decision, score_range, expected_factors, must_fire per mock case (never read by src/)
+src/underwriting/llm/
+  fake.py                     # stub_llm, scripted_llm, FlakyLLM, exploding_llm (+ fault injector in Stage 11)
 tests/
-  conftest.py                 # fixtures: tracer, fake clock, tmp ledger, real_llm (module scope)
+  conftest.py                 # pytest fixtures: tracer, fake clock, tmp ledger, real_llm (module scope)
+  fixtures/llm/<case>/<step>.json   # saved model replies, replayed through scripted_llm
   builders.py                 # an_application, an_intake_reply, a_risk_proposal, a_factor, lookups_for, ...
-  fakes.py                    # _stub_llm, _scripted_llm, FlakyLLM, exploding fakes
-  golden/
-    expectations.toml         # decision, score_range, expected_factors, must_fire per mock case
   agents/
     test_intake.py
     test_enrichment.py
     test_risk_scoring.py
     test_recommendation.py
   llm/
+    test_fake.py              # the fakes behave as every other test assumes
     test_resilient.py         # the state-transition table
     test_anthropic_adapter.py # fake SDK client
     test_settings.py          # models.toml validation at startup
