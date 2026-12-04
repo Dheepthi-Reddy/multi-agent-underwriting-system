@@ -26,6 +26,11 @@ INVALID_REPLIES = [
         "reply": a_statement_reply([a_mention(quote="I have never had an accident.")]),
     },
     {
+        # "" is inside every string, so it would pass a plain substring check.
+        "id": "empty-quote",
+        "reply": a_statement_reply([a_mention(quote="")]),
+    },
+    {
         "id": "invented-quote",
         "reply": a_statement_reply([a_mention(topic="violation", quote="one speeding ticket")]),
     },

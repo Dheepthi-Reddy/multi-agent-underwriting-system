@@ -142,7 +142,7 @@ _USAGE = {"input_tokens": 100, "output_tokens": 20, "model": "fake"}
 
 def an_intake_proposal(**overrides):
     """An accepted intake proposal as the ledger stores it (a dict, with token usage)."""
-    return {**_INTAKE_REPLY, **_USAGE, **overrides}
+    return {**_INTAKE_REPLY, "statement_mentions": [], **_USAGE, **overrides}
 
 
 def an_enrichment_proposal(**overrides):

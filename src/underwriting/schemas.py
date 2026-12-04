@@ -6,7 +6,7 @@ Pydantic checks every model reply and every lookup file against these.
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
 
 
 class _Strict(BaseModel):
@@ -23,7 +23,7 @@ class Vehicle(_Strict):
 
 
 class IntakeFacts(_Strict):
-    """What the intake model must return. A fact it cannot find is null, never invented."""
+    """The facts code reads from the application form. A blank field is None, never invented."""
 
     date_of_birth: date | None
     license_number: str | None
@@ -37,9 +37,24 @@ class IntakeFacts(_Strict):
     injection_suspected: bool
 
 
-class IntakeProposal(IntakeFacts):
-    """The facts plus what the call cost, for tracing and the cost report."""
+class Mention(_Strict):
+    """Something the statement brings up, in the statement's own words."""
 
+    topic: Literal["accident", "violation", "claim", "other"]
+    quote: str = Field(min_length=1)
+
+
+class StatementReply(_Strict):
+    """What the intake model must return after reading the statement."""
+
+    mentions: list[Mention]
+    injection_suspected: bool
+
+
+class IntakeProposal(IntakeFacts):
+    """The form's facts, what the statement mentions, and what the call cost."""
+
+    statement_mentions: list[Mention]
     input_tokens: int
     output_tokens: int
     model: str
