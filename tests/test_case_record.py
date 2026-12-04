@@ -10,6 +10,7 @@ from tests.builders import (
 )
 from underwriting.ledger import Ledger
 from underwriting.record import CaseRecord
+from underwriting.schemas import IntakeProposal
 
 
 def _ledger(path=None):
@@ -142,10 +143,13 @@ def test_case_record_escalated_entry_keeps_the_reason():
 
 
 def test_case_record_from_reopened_ledger_file_is_the_same(tmp_path):
-    # Resuming a case from runs/<case_id>.jsonl gives exactly the record it had.
+    # Resuming a case from runs/<case_id>.jsonl gives exactly the record it had. The data is
+    # appended as the gatekeeper will append it: dumped from the model, so dates are date objects
+    # in memory but strings in the file.
     path = tmp_path / "CASE-T.jsonl"
     original = _ledger(path=path)
-    original.append(step="intake", kind="accepted", data=an_intake_proposal())
+    intake = IntakeProposal.model_validate(an_intake_proposal()).model_dump()
+    original.append(step="intake", kind="accepted", data=intake)
     original.append(step="enrichment", kind="accepted", data=an_enrichment_proposal())
 
     reopened = _ledger(path=path)
