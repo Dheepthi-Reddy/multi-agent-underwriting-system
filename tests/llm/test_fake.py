@@ -1,9 +1,9 @@
-"""Sanity tests for the fakes: every later test trusts that they behave exactly like this."""
+"""The fakes behave exactly as every other test assumes."""
 
 import pytest
 
-from tests.fakes import FlakyLLM, exploding_llm, scripted_llm, stub_llm
 from underwriting.llm import LLMTimeout
+from underwriting.llm.fake import FlakyLLM, exploding_llm, scripted_llm, stub_llm
 
 
 def _call_through_failures(llm, failures):
@@ -48,7 +48,7 @@ def test_scripted_llm_out_of_replies_raises_assertion_error():
 
 
 def test_flaky_llm_raises_configured_error_on_first_call():
-    # Sanity check of the fixture: this is the failure the retry code must absorb.
+    # Sanity check of the fake: this is the failure the retry code must absorb.
     with pytest.raises(LLMTimeout):
         FlakyLLM(fail_times=1, error=LLMTimeout, then="{}")("system", "prompt")
 
