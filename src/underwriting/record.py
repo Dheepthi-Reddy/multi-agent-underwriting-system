@@ -12,6 +12,8 @@ from underwriting.schemas import (
     Conflict,
     EnrichmentProposal,
     IntakeProposal,
+    Recommendation,
+    RecommendationProposal,
     RiskAssessment,
     RiskProposal,
 )
@@ -26,7 +28,13 @@ _NOT_FACTS = {
     "model",
 }
 # The facts enrichment takes from the records: verified, or missing when no record was found.
-RECORD_FACTS = ("at_fault_claims_5y", "violations_5y", "major_violations_5y", "vehicle_body_type")
+RECORD_FACTS = (
+    "at_fault_claims_5y",
+    "violations_5y",
+    "major_violations_5y",
+    "vehicle_body_type",
+    "license_status",
+)
 # The fact each conflict contradicts.
 CONFLICT_FACT = {
     "disclosed_accidents_5y": "disclosed_accidents_5y",
@@ -53,6 +61,7 @@ class CaseRecord(BaseModel):
     conflicts: list[Conflict] = Field(default_factory=list)
     injection_suspected: bool = False
     risk: RiskAssessment | None = None
+    recommendation: Recommendation | None = None
 
     @classmethod
     def from_entries(cls, entries):
@@ -92,6 +101,13 @@ def _apply_risk(record, data):
     record.risk = RiskAssessment(factors=proposal.factors, score=proposal.score, band=proposal.band)
 
 
+def _apply_recommendation(record, data):
+    proposal = RecommendationProposal.model_validate(data)
+    record.recommendation = Recommendation.model_validate(
+        proposal.model_dump(include=set(Recommendation.model_fields))
+    )
+
+
 def _flatten(values, prefix=""):
     """Yield (id, value) pairs, nested keys as 'vehicle.year'."""
     for key, value in values.items():
@@ -105,4 +121,5 @@ _APPLY = {
     "intake": _apply_intake,
     "enrichment": _apply_enrichment,
     "risk_scoring": _apply_risk,
+    "recommendation": _apply_recommendation,
 }

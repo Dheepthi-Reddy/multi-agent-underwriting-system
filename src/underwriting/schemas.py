@@ -132,6 +132,7 @@ class EnrichmentProposal(_Strict):
     violations_5y: int | None
     major_violations_5y: int | None
     vehicle_body_type: BodyType | None
+    license_status: Literal["valid", "suspended", "revoked"] | None
     conflicts: list[Conflict]
     input_tokens: int
     output_tokens: int
@@ -184,6 +185,48 @@ class RiskAssessment(_Strict):
 class RiskProposal(RiskAssessment):
     """The assessment and what the call cost. No call (nothing applied) means no model."""
 
+    input_tokens: int
+    output_tokens: int
+    model: str | None
+
+
+# ---------- recommendation ----------
+
+Decision = Literal["approve", "deny", "refer"]
+
+
+class RecommendationView(_Strict):
+    """What recommendation sees: the risk facts plus licence status, the risk result, the
+    conflicts and the injection flag. No identifiers, no dates, no free text from the form."""
+
+    facts: dict[str, RiskFact]
+    score: int
+    band: str
+    factors: list[ScoredFactor]
+    conflicts: list[Conflict]
+    injection_suspected: bool
+
+
+class RecommendationReply(_Strict):
+    """What the recommendation model must return. Rules are code's to apply, not the model's."""
+
+    decision: Decision
+    rationale: str
+    cites: list[str] = Field(min_length=1)
+
+
+class Recommendation(_Strict):
+    """The final decision, what the model proposed (None if code decided alone), the rules
+    that fired, and the rationale with its cites."""
+
+    decision: Decision
+    model_decision: Decision | None
+    rules: list[str]
+    rationale: str
+    cites: list[str]
+
+
+class RecommendationProposal(Recommendation):
     input_tokens: int
     output_tokens: int
     model: str | None

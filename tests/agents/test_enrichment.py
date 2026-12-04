@@ -117,6 +117,16 @@ def test_enrichment_agent_takes_body_type_from_the_vehicle_record():
     assert _run(view=view).vehicle_body_type == "sports"
 
 
+def test_enrichment_agent_takes_licence_status_from_the_mvr():
+    view = {"mvr": an_mvr_record(license_status="revoked")}
+
+    assert _run(view=view).license_status == "revoked"
+
+
+def test_enrichment_agent_no_mvr_leaves_licence_status_unknown():
+    assert _run(view={"mvr": None}).license_status is None
+
+
 def test_enrichment_agent_no_vehicle_record_leaves_body_type_unknown():
     assert _run(view={"vehicle_record": None}).vehicle_body_type is None
 

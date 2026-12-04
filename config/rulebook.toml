@@ -11,6 +11,10 @@ low = 39
 medium = 69
 high = 100
 
+[rules]
+# RF-1: refer a driver licensed for fewer years than this.
+refer_licensed_under_years = 1
+
 [factors.young_driver]
 description = "Driver under 25"
 when = { fact = "driver_age", op = "<", value = 25 }

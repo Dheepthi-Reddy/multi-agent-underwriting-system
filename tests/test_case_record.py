@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from tests.builders import (
     a_conflict,
+    a_recommendation_proposal,
     a_risk_proposal,
     a_vehicle,
     an_enrichment_proposal,
@@ -177,6 +178,41 @@ def test_case_record_risk_holds_no_token_usage():
     record = _record(_intake(), _enrichment(), _risk())
 
     assert set(record.risk.model_dump()) == {"factors", "score", "band"}
+
+
+def test_case_record_licence_status_is_verified():
+    record = _record(_intake(), _enrichment(license_status="suspended"))
+
+    assert record.facts["license_status"].status == "verified"
+
+
+# ---------- recommendation ----------
+
+
+def _recommendation(**overrides):
+    return ("recommendation", "accepted", a_recommendation_proposal(**overrides))
+
+
+def test_case_record_has_no_recommendation_before_the_step():
+    assert _record(_intake(), _enrichment(), _risk()).recommendation is None
+
+
+def test_case_record_keeps_the_decision_and_the_rules():
+    record = _record(_risk(), _recommendation(decision="refer", rules=["RF-2"]))
+
+    assert (record.recommendation.decision, record.recommendation.rules) == ("refer", ["RF-2"])
+
+
+def test_case_record_recommendation_holds_no_token_usage():
+    record = _record(_risk(), _recommendation())
+
+    assert set(record.recommendation.model_dump()) == {
+        "decision",
+        "model_decision",
+        "rules",
+        "rationale",
+        "cites",
+    }
 
 
 def test_case_record_escalated_entry_sets_status():

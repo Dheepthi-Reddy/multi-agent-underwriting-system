@@ -8,7 +8,12 @@ inside the LLM client. Any other exception is a bug and is not caught.
 
 from underwriting.llm import AllAttemptsFailed, InvalidLLMOutput, LLMError
 from underwriting.record import CaseRecord
-from underwriting.schemas import EnrichmentProposal, IntakeProposal, RiskProposal
+from underwriting.schemas import (
+    EnrichmentProposal,
+    IntakeProposal,
+    RecommendationProposal,
+    RiskProposal,
+)
 
 MAX_RUNS = 2
 MIN_LICENSING_AGE = 15
@@ -36,6 +41,7 @@ OWNED = {
     "intake": (IntakeProposal, check_intake),
     "enrichment": (EnrichmentProposal, _no_checks),
     "risk_scoring": (RiskProposal, _no_checks),
+    "recommendation": (RecommendationProposal, _no_checks),
 }
 
 

@@ -139,6 +139,7 @@ def a_model_config_without(path):
 # A rulebook in the shape of config/rulebook.toml: the real bands, two invented factors.
 _RULEBOOK = {
     "bands": {"low": 39, "medium": 69, "high": 100},
+    "rules": {"refer_licensed_under_years": 1},
     "factors": {
         "young_driver": {
             "description": "Driver under 25",
@@ -242,7 +243,7 @@ def an_intake_proposal(**overrides):
 def an_enrichment_proposal(**overrides):
     """An accepted enrichment proposal as the ledger stores it: clean records, no conflicts."""
     counts = {"at_fault_claims_5y": 0, "violations_5y": 0, "major_violations_5y": 0}
-    records = {**counts, "vehicle_body_type": "sedan"}
+    records = {**counts, "vehicle_body_type": "sedan", "license_status": "valid"}
     return {**records, "conflicts": [], **_USAGE, **overrides}
 
 
@@ -289,6 +290,45 @@ def a_risk_reply(factors=()):
 def a_risk_proposal(**overrides):
     """An accepted risk proposal as the ledger stores it: no factors, score 0, band low."""
     return {"factors": [], "score": 0, "band": "low", **_USAGE, **overrides}
+
+
+def a_recommendation_view(
+    statuses=None, conflicts=(), injection_suspected=False, score=0, band="low", **values
+):
+    """What recommendation sees: the risk facts plus licence status, the risk result, the
+    conflicts and the injection flag. Clean and low risk unless overridden."""
+    risk_view = a_risk_view(statuses=statuses)
+    facts = {**risk_view["facts"], "license_status": {"value": "valid", "status": "verified"}}
+    for fact_id, value in values.items():
+        facts[fact_id]["value"] = value
+        if value is None:
+            facts[fact_id]["status"] = "missing"
+    return {
+        "facts": facts,
+        "score": score,
+        "band": band,
+        "factors": [],
+        "conflicts": list(conflicts),
+        "injection_suspected": injection_suspected,
+    }
+
+
+def a_recommendation_reply(decision="approve", rationale="Clean record.", cites=("driver_age",)):
+    """The JSON text the recommendation model returns."""
+    return json.dumps({"decision": decision, "rationale": rationale, "cites": list(cites)})
+
+
+def a_recommendation_proposal(**overrides):
+    """An accepted recommendation as the ledger stores it: approve, no rules fired."""
+    return {
+        "decision": "approve",
+        "model_decision": "approve",
+        "rules": [],
+        "rationale": "Clean record.",
+        "cites": ["driver_age"],
+        **_USAGE,
+        **overrides,
+    }
 
 
 def an_enrichment_reply(conflicts=()):

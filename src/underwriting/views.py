@@ -5,7 +5,7 @@ A missing identifier means no lookup and a result of None, never a clean record.
 """
 
 from underwriting.rulebook import RISK_FACTS
-from underwriting.schemas import EnrichmentView, RiskFact, RiskView
+from underwriting.schemas import EnrichmentView, RecommendationView, RiskFact, RiskView
 
 
 def enrichment_view(record, lookups, *, as_of):
@@ -45,6 +45,26 @@ def risk_view(record, *, as_of):
             value = compute(fact.value) if compute else fact.value
             facts[fact_id] = RiskFact(value=value, status=fact.status)
     return RiskView(as_of=as_of, facts=facts)
+
+
+def recommendation_view(record, *, as_of):
+    """The risk facts plus licence status, the risk result, the conflicts and the flag."""
+    if record.risk is None:
+        raise ValueError("recommendation needs a risk assessment: risk scoring has not run")
+    status = record.facts.get("license_status")
+    licence = (
+        RiskFact(value=status.value, status=status.status)
+        if status and status.value is not None
+        else RiskFact(value=None, status="missing")
+    )
+    return RecommendationView(
+        facts={**risk_view(record, as_of=as_of).facts, "license_status": licence},
+        score=record.risk.score,
+        band=record.risk.band,
+        factors=record.risk.factors,
+        conflicts=record.conflicts,
+        injection_suspected=record.injection_suspected,
+    )
 
 
 def _whole_years(start, end):
