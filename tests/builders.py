@@ -246,6 +246,51 @@ def an_enrichment_proposal(**overrides):
     return {**records, "conflicts": [], **_USAGE, **overrides}
 
 
+# What risk scoring sees for the builders' applicant: clean, nothing that triggers a factor.
+_RISK_FACTS = {
+    "driver_age": {"value": 40, "status": "self_reported"},
+    "years_licensed": {"value": 22, "status": "self_reported"},
+    "vehicle_age": {"value": 5, "status": "self_reported"},
+    "vehicle_body_type": {"value": "sedan", "status": "verified"},
+    "annual_mileage": {"value": 12000, "status": "self_reported"},
+    "primary_use": {"value": "commute", "status": "self_reported"},
+    "at_fault_claims_5y": {"value": 0, "status": "verified"},
+    "violations_5y": {"value": 0, "status": "verified"},
+    "major_violations_5y": {"value": 0, "status": "verified"},
+}
+
+
+def a_risk_view(statuses=None, **values):
+    """The risk view as a dict. Set values by fact id; set statuses with statuses={...}."""
+    facts = copy.deepcopy(_RISK_FACTS)
+    for fact_id, value in values.items():
+        facts[fact_id]["value"] = value
+    for fact_id, status in (statuses or {}).items():
+        facts[fact_id]["status"] = status
+    return {"as_of": "2026-12-01", "facts": facts}
+
+
+def a_scored_factor(**overrides):
+    """One factor as the risk model weighs it: young_driver, within its 15-25 range."""
+    return {
+        "factor": "young_driver",
+        "weight": 20,
+        "cites": ["driver_age"],
+        "reason": "The driver is 22.",
+        **overrides,
+    }
+
+
+def a_risk_reply(factors=()):
+    """The JSON text the risk scoring model returns."""
+    return json.dumps({"factors": list(factors)})
+
+
+def a_risk_proposal(**overrides):
+    """An accepted risk proposal as the ledger stores it: no factors, score 0, band low."""
+    return {"factors": [], "score": 0, "band": "low", **_USAGE, **overrides}
+
+
 def an_enrichment_reply(conflicts=()):
     """The JSON text the enrichment model returns."""
     return json.dumps({"conflicts": list(conflicts)})

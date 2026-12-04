@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from tests.builders import (
     a_conflict,
+    a_risk_proposal,
     a_vehicle,
     an_enrichment_proposal,
     an_intake_proposal,
@@ -31,6 +32,13 @@ def _intake(**overrides):
 
 def _enrichment(**overrides):
     return ("enrichment", "accepted", an_enrichment_proposal(**overrides))
+
+
+def _risk(**overrides):
+    return ("risk_scoring", "accepted", a_risk_proposal(**overrides))
+
+
+YOUNG_DRIVER = {"factor": "young_driver", "weight": 20, "cites": ["driver_age"], "reason": "22."}
 
 
 # ---------- empty ----------
@@ -143,6 +151,32 @@ def test_case_record_keeps_the_conflicts():
 
 
 # ---------- escalation ----------
+
+
+# ---------- risk ----------
+
+
+def test_case_record_has_no_risk_before_scoring():
+    assert _record(_intake(), _enrichment()).risk is None
+
+
+def test_case_record_keeps_the_risk_score_and_band():
+    record = _record(_intake(), _enrichment(), _risk(score=45, band="medium"))
+
+    assert (record.risk.score, record.risk.band) == (45, "medium")
+
+
+def test_case_record_keeps_the_risk_factors():
+    record = _record(_intake(), _enrichment(), _risk(factors=[YOUNG_DRIVER], score=20))
+
+    assert [factor.factor for factor in record.risk.factors] == ["young_driver"]
+
+
+def test_case_record_risk_holds_no_token_usage():
+    # Usage describes the call, not the case; the trace keeps it.
+    record = _record(_intake(), _enrichment(), _risk())
+
+    assert set(record.risk.model_dump()) == {"factors", "score", "band"}
 
 
 def test_case_record_escalated_entry_sets_status():
