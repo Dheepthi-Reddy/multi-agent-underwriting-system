@@ -11,7 +11,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from underwriting.schemas import Conflict, EnrichmentProposal, IntakeProposal
 
 # Proposal keys that describe the call or the reply, not the applicant.
-_NOT_FACTS = {"missing_fields", "injection_suspected", "input_tokens", "output_tokens", "model"}
+_NOT_FACTS = {
+    "missing_fields",
+    "injection_suspected",
+    "statement_mentions",
+    "input_tokens",
+    "output_tokens",
+    "model",
+}
 RECORD_COUNTS = ("at_fault_claims_5y", "violations_5y", "major_violations_5y")
 # The fact each conflict contradicts.
 CONFLICT_FACT = {

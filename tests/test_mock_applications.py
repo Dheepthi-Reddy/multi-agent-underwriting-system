@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from underwriting.applications import load_application
 from underwriting.lookups import Lookups
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -28,7 +29,7 @@ def _lookups():
 
 
 def _application(case_id):
-    return (DATA / "applications" / f"{case_id}.txt").read_text()
+    return load_application(DATA / "applications" / f"{case_id}.json")
 
 
 def _at_fault_claims(case_id):
@@ -40,12 +41,17 @@ def _at_fault_claims(case_id):
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
 def test_mock_application_states_its_licence_number(case):
-    assert case["licence"] in _application(case["id"])
+    assert _application(case["id"]).license.number == case["licence"]
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
 def test_mock_application_states_its_vin(case):
-    assert case["vin"] in _application(case["id"])
+    assert _application(case["id"]).vehicle.vin == case["vin"]
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
+def test_mock_application_has_a_statement(case):
+    assert _application(case["id"]).statement.strip() != ""
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
@@ -78,6 +84,11 @@ def test_case_a_has_no_at_fault_claims():
 # ---------- CASE-B: high risk ----------
 
 
+def test_case_b_discloses_two_accidents():
+    # B is honest, so its deny comes from the score, not from a conflict (RF-2).
+    assert _application("CASE-B").disclosures.accidents_5y == 2
+
+
 def test_case_b_mvr_has_a_dui():
     violations = _lookups().mvr(BY_ID["CASE-B"]["licence"]).violations
 
@@ -96,7 +107,7 @@ def test_case_b_vehicle_is_a_sports_car():
 
 
 def test_case_c_application_discloses_no_accidents():
-    assert "no accidents" in _application("CASE-C").lower()
+    assert _application("CASE-C").disclosures.accidents_5y == 0
 
 
 def test_case_c_has_one_at_fault_claim():

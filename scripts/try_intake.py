@@ -1,5 +1,7 @@
 """Run the real intake agent once on each mock application and print what it proposes.
 
+Code reads the form; only the statement is sent to the model.
+
 Calls the paid Anthropic API: one call per case (more only if one is retried), well under
 1 cent for all three. Needs ANTHROPIC_API_KEY in .env. Nothing is written to disk.
 
@@ -15,6 +17,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from underwriting.agents.intake import intake_agent
+from underwriting.applications import load_application
 from underwriting.llm import LLMError
 from underwriting.llm.anthropic_adapter import AnthropicLLM, anthropic_client
 from underwriting.llm.resilient import ResilientLLM
@@ -39,7 +42,7 @@ def main(case_ids):
     load_dotenv()
     llm = build_llm()
     for case_id in case_ids:
-        application = (APPLICATIONS / f"{case_id}.txt").read_text()
+        application = load_application(APPLICATIONS / f"{case_id}.json")
         started = time.monotonic()
         try:
             proposal = intake_agent(application, llm=llm)

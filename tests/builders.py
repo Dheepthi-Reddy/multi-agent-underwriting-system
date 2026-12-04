@@ -4,19 +4,13 @@ The applicant here is invented and appears in no mock case, so unit tests never 
 the golden cases or their expected outcomes.
 """
 
+import copy
 import json
-
-_RAW_APPLICATION = (
-    "Applicant: Sam Lee, born 1986-05-14. Driver's licence D1234567 (CA), licensed since "
-    "2004-06-01. Vehicle: 2021 Toyota Camry, VIN 4T1B11HK5MU000001, about 12,000 miles a year, "
-    "used for commuting, garaged at 12 Elm Street, San Francisco 94107. No accidents or tickets "
-    "in the last 5 years. Wants 100/300/100 liability and a $500 collision deductible."
-)
 
 _VEHICLE = {"year": 2021, "make": "Toyota", "model": "Camry", "vin": "4T1B11HK5MU000001"}
 
-# What a careful model returns for _RAW_APPLICATION.
-_INTAKE_REPLY = {
+# The facts intake reads from _APPLICATION_FORM, under the case record's names.
+_INTAKE_FACTS = {
     "date_of_birth": "1986-05-14",
     "license_number": "D1234567",
     "licensed_since": "2004-06-01",
@@ -29,6 +23,27 @@ _INTAKE_REPLY = {
     "injection_suspected": False,
 }
 
+
+# The applicant as a structured application (data/applications/*.json shape).
+_APPLICATION_FORM = {
+    "applicant": {
+        "name": "Sam Lee",
+        "date_of_birth": "1986-05-14",
+        "address": "12 Elm Street, San Francisco, CA 94107",
+    },
+    "license": {"number": "D1234567", "state": "CA", "licensed_since": "2004-06-01"},
+    "vehicle": {
+        "year": 2021,
+        "make": "Toyota",
+        "model": "Camry",
+        "vin": "4T1B11HK5MU000001",
+        "annual_mileage": 12000,
+        "primary_use": "commute",
+    },
+    "disclosures": {"accidents_5y": 0, "violations_5y": 0},
+    "coverage": {"liability": "100/300/100", "collision_deductible": 500},
+    "statement": "I drive to the office on weekdays and run errands at the weekend. No accidents.",
+}
 
 # Lookup records for the same applicant, in the shape of the data/lookups/*.json files.
 _MVR_RECORD = {"license_status": "valid", "violations": []}
@@ -54,19 +69,28 @@ _CONFLICT = {
 }
 
 
-def an_application():
-    """The raw application text, exactly as an applicant or broker would send it."""
-    return _RAW_APPLICATION
+def an_application_form(**sections):
+    """The structured application as a dict. Override a whole section, e.g. vehicle={...}."""
+    return {**copy.deepcopy(_APPLICATION_FORM), **sections}
+
+
+def a_form_section(name, **overrides):
+    """One section of the application form with fields overridden, e.g. ("license", number=None)."""
+    return {**_APPLICATION_FORM[name], **overrides}
+
+
+def a_mention(**overrides):
+    """Something the statement brings up, with the exact words it uses."""
+    return {"topic": "accident", "quote": "No accidents.", **overrides}
+
+
+def a_statement_reply(mentions=(), injection_suspected=False):
+    """The JSON text the intake model returns after reading the statement."""
+    return json.dumps({"mentions": list(mentions), "injection_suspected": injection_suspected})
 
 
 def a_vehicle(**overrides):
     return {**_VEHICLE, **overrides}
-
-
-def an_intake_reply(*, drop=(), **overrides):
-    """The JSON text the model returns for an_application(), with fields overridden or dropped."""
-    reply = {**_INTAKE_REPLY, **overrides}
-    return json.dumps({key: value for key, value in reply.items() if key not in drop})
 
 
 def an_mvr_record(**overrides):
@@ -100,7 +124,7 @@ _USAGE = {"input_tokens": 100, "output_tokens": 20, "model": "fake"}
 
 def an_intake_proposal(**overrides):
     """An accepted intake proposal as the ledger stores it (a dict, with token usage)."""
-    return {**_INTAKE_REPLY, **_USAGE, **overrides}
+    return {**_INTAKE_FACTS, "statement_mentions": [], **_USAGE, **overrides}
 
 
 def an_enrichment_proposal(**overrides):

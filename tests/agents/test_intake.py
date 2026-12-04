@@ -1,135 +1,154 @@
-"""intake_agent with a stubbed model: one call in, a proposal out, nothing written."""
+"""intake_agent: code reads the form; the model reads only the statement; code checks its quotes."""
 
 import pytest
 
-from tests.builders import a_vehicle, an_application, an_intake_reply
+from tests.builders import a_form_section, a_mention, a_statement_reply, an_application_form
 from underwriting.agents.intake import intake_agent
+from underwriting.applications import parse_application
 from underwriting.llm import InvalidLLMOutput
 from underwriting.llm.fake import RecordingLLM, stub_llm
 
-# Each test overrides a field with a value that differs from the builder's default,
-# so a hard-coded or default value cannot pass by accident.
+# The builder's statement: "I drive to the office on weekdays and run errands at the weekend.
+# No accidents." Every quote below is checked against it.
+
+# Identifiers in the builder's form. None of them may reach the model.
+IDENTIFIERS = ["Sam Lee", "1986-05-14", "D1234567", "4T1B11HK5MU000001", "12 Elm Street"]
 
 # Replies the agent must reject. Each one is a way a real model gets it wrong.
 INVALID_REPLIES = [
-    {"id": "not-json", "reply": "Sure! Here is the applicant: {age: 32"},
-    {"id": "json-after-prose", "reply": "Here are the facts: " + an_intake_reply()},
-    {"id": "missing-required-key", "reply": an_intake_reply(drop=("annual_mileage",))},
-    {"id": "mileage-in-words", "reply": an_intake_reply(annual_mileage="about twelve thousand")},
-    {"id": "negative-mileage", "reply": an_intake_reply(annual_mileage=-500)},
-    {"id": "negative-accident-count", "reply": an_intake_reply(disclosed_accidents_5y=-1)},
-    {"id": "unknown-primary-use", "reply": an_intake_reply(primary_use="racing")},
-    {"id": "unexpected-gender-field", "reply": an_intake_reply(gender="female")},
-    {"id": "unexpected-vehicle-field", "reply": an_intake_reply(vehicle=a_vehicle(colour="red"))},
-]
-
-# Code decides what is missing from the nulls, whatever list the model sends.
-MISSING_FIELDS = [
+    {"id": "not-json", "reply": "The applicant mentions no accidents."},
+    {"id": "json-after-prose", "reply": "Here you go: " + a_statement_reply()},
+    {"id": "missing-injection-flag", "reply": '{"mentions": []}'},
+    {"id": "unknown-topic", "reply": a_statement_reply([a_mention(topic="weather")])},
+    {"id": "unexpected-field", "reply": '{"mentions": [], "injection_suspected": false, "x": 1}'},
     {
-        "id": "null-licence-not-listed",
-        "reply": an_intake_reply(license_number=None, missing_fields=[]),
-        "expected": ["license_number"],
+        "id": "paraphrased-quote",
+        "reply": a_statement_reply([a_mention(quote="I have never had an accident.")]),
     },
     {
-        "id": "null-vin-not-listed",
-        "reply": an_intake_reply(vehicle=a_vehicle(vin=None), missing_fields=[]),
-        "expected": ["vehicle.vin"],
+        # "" is inside every string, so it would pass a plain substring check.
+        "id": "empty-quote",
+        "reply": a_statement_reply([a_mention(quote="")]),
     },
     {
-        "id": "present-mileage-listed",
-        "reply": an_intake_reply(annual_mileage=12000, missing_fields=["annual_mileage"]),
-        "expected": [],
+        "id": "invented-quote",
+        "reply": a_statement_reply([a_mention(topic="violation", quote="one speeding ticket")]),
     },
 ]
 
 
-# ---------- intake_agent: happy path ----------
+def _form(**sections):
+    return parse_application(an_application_form(**sections))
 
 
-def test_intake_agent_extracts_annual_mileage():
-    llm = stub_llm(an_intake_reply(annual_mileage=18500))
-
-    proposal = intake_agent(an_application(), llm=llm)
-
-    assert proposal.annual_mileage == 18500
+def _run(form=None, reply=None, **llm_options):
+    llm = stub_llm(reply or a_statement_reply(), **llm_options)
+    return intake_agent(form or _form(), llm=llm)
 
 
-def test_intake_agent_extracts_disclosed_accident_count():
-    llm = stub_llm(an_intake_reply(disclosed_accidents_5y=2))
-
-    proposal = intake_agent(an_application(), llm=llm)
-
-    assert proposal.disclosed_accidents_5y == 2
+def _prompt(form=None, feedback=()):
+    llm = RecordingLLM(a_statement_reply())
+    intake_agent(form or _form(), llm=llm, feedback=feedback)
+    return llm.prompts[0]
 
 
-def test_intake_agent_extracts_vehicle_year():
-    llm = stub_llm(an_intake_reply(vehicle=a_vehicle(year=2019)))
-
-    proposal = intake_agent(an_application(), llm=llm)
-
-    assert proposal.vehicle.year == 2019
+# ---------- facts come from the form, by code ----------
 
 
-def test_intake_agent_records_token_usage_from_llm():
-    llm = stub_llm(an_intake_reply(), input_tokens=321)
+def test_intake_agent_takes_annual_mileage_from_the_form():
+    form = _form(vehicle=a_form_section("vehicle", annual_mileage=18500))
 
-    proposal = intake_agent(an_application(), llm=llm)
-
-    assert proposal.input_tokens == 321
+    assert _run(form).annual_mileage == 18500
 
 
-def test_intake_agent_reply_in_json_code_fence_is_parsed():
-    # Models often wrap JSON in a ```json fence; the design accepts exactly that wrapper.
-    llm = stub_llm("```json\n" + an_intake_reply(annual_mileage=18500) + "\n```")
+def test_intake_agent_takes_vehicle_year_from_the_form():
+    form = _form(vehicle=a_form_section("vehicle", year=2019))
 
-    proposal = intake_agent(an_application(), llm=llm)
-
-    assert proposal.annual_mileage == 18500
+    assert _run(form).vehicle.year == 2019
 
 
-# ---------- intake_agent: invalid model output ----------
+def test_intake_agent_takes_licence_number_from_the_form():
+    form = _form(license=a_form_section("license", number="Z9876543"))
+
+    assert _run(form).license_number == "Z9876543"
+
+
+def test_intake_agent_takes_licensed_since_from_the_form():
+    form = _form(license=a_form_section("license", licensed_since="2010-03-01"))
+
+    assert str(_run(form).licensed_since) == "2010-03-01"
+
+
+def test_intake_agent_takes_disclosed_accidents_from_the_form():
+    form = _form(disclosures=a_form_section("disclosures", accidents_5y=2))
+
+    assert _run(form).disclosed_accidents_5y == 2
+
+
+def test_intake_agent_blank_licence_number_is_listed_missing():
+    form = _form(license=a_form_section("license", number=None))
+
+    assert _run(form).missing_fields == ["license_number"]
+
+
+def test_intake_agent_blank_vin_is_listed_missing_by_dotted_name():
+    form = _form(vehicle=a_form_section("vehicle", vin=None))
+
+    assert _run(form).missing_fields == ["vehicle.vin"]
+
+
+# ---------- the model reads only the statement ----------
+
+
+def test_intake_agent_prompt_wraps_statement_in_tags():
+    form = _form(statement="Clean record.")
+
+    assert "<statement>\nClean record.\n</statement>" in _prompt(form)
+
+
+@pytest.mark.parametrize("identifier", IDENTIFIERS)
+def test_intake_agent_prompt_contains_no_identifier(identifier):
+    assert identifier not in _prompt()
+
+
+def test_intake_agent_prompt_includes_feedback_reason():
+    prompt = _prompt(feedback=["mentions.0.quote: not found in the statement"])
+
+    assert "mentions.0.quote: not found in the statement" in prompt
+
+
+# ---------- what the model found, checked by code ----------
+
+
+def test_intake_agent_keeps_a_mention_with_an_exact_quote():
+    proposal = _run(reply=a_statement_reply([a_mention(quote="No accidents.")]))
+
+    assert [mention.quote for mention in proposal.statement_mentions] == ["No accidents."]
+
+
+def test_intake_agent_keeps_the_injection_flag():
+    assert _run(reply=a_statement_reply(injection_suspected=True)).injection_suspected is True
 
 
 @pytest.mark.parametrize("case", INVALID_REPLIES, ids=lambda c: c["id"])
 def test_intake_agent_invalid_reply_raises_invalid_llm_output(case):
     with pytest.raises(InvalidLLMOutput):
-        intake_agent(an_application(), llm=stub_llm(case["reply"]))
+        _run(reply=case["reply"])
 
 
-def test_intake_agent_missing_key_error_names_the_field():
-    # The gatekeeper sends this message back to the model as feedback, so it must say what is wrong.
-    llm = stub_llm(an_intake_reply(drop=("annual_mileage",)))
+def test_intake_agent_quote_error_names_the_quote():
+    # The gatekeeper sends this back as feedback, so it must say which quote is wrong.
+    reply = a_statement_reply([a_mention(quote="I have never had an accident.")])
 
-    with pytest.raises(InvalidLLMOutput, match="annual_mileage"):
-        intake_agent(an_application(), llm=llm)
-
-
-# ---------- intake_agent: missing fields ----------
+    with pytest.raises(InvalidLLMOutput, match="I have never had an accident"):
+        _run(reply=reply)
 
 
-@pytest.mark.parametrize("case", MISSING_FIELDS, ids=lambda c: c["id"])
-def test_intake_agent_missing_fields_follow_the_nulls(case):
-    proposal = intake_agent(an_application(), llm=stub_llm(case["reply"]))
+def test_intake_agent_reply_in_json_code_fence_is_parsed():
+    reply = "```json\n" + a_statement_reply(injection_suspected=True) + "\n```"
 
-    assert proposal.missing_fields == case["expected"]
-
-
-# ---------- intake_agent: prompt ----------
+    assert _run(reply=reply).injection_suspected is True
 
 
-def test_intake_agent_prompt_wraps_application_in_tags():
-    # The tags mark the application as data, so instructions inside it are easier to ignore.
-    llm = RecordingLLM(an_intake_reply())
-
-    intake_agent(an_application(), llm=llm)
-
-    assert f"<application>\n{an_application()}\n</application>" in llm.prompts[0]
-
-
-def test_intake_agent_prompt_includes_feedback_reason():
-    # On a rerun the gatekeeper passes back what was wrong with the last reply.
-    llm = RecordingLLM(an_intake_reply())
-
-    intake_agent(an_application(), llm=llm, feedback=["annual_mileage: Field required"])
-
-    assert "annual_mileage: Field required" in llm.prompts[0]
+def test_intake_agent_records_token_usage_from_llm():
+    assert _run(input_tokens=321).input_tokens == 321

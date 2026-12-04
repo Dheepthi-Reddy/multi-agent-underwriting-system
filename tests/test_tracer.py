@@ -8,7 +8,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tests.builders import an_application, an_intake_reply
 from underwriting.llm import AllAttemptsFailed, LLMTimeout
 from underwriting.llm.fake import FlakyLLM, stub_llm
 from underwriting.llm.resilient import ResilientLLM
@@ -16,6 +15,11 @@ from underwriting.tracing import Tracer
 
 START = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 PRICES = {"fake-primary": (2.0, 10.0), "fake-fallback": (4.0, 20.0)}  # $ per million tokens
+# The applicant's identifiers, as identifiers(application) would list them.
+IDENTIFIERS = ["Sam Lee", "D1234567", "4T1B11HK5MU000001"]
+# A prompt and a reply that happen to contain identifiers, as a safety-net test would need.
+PROMPT = "<statement>\nI am Sam Lee, licence D1234567. Vehicle: 2021 Toyota Camry.\n</statement>"
+REPLY = '{"annual_mileage": 12000, "vin": "4T1B11HK5MU000001"}'
 
 
 def _clock(step_ms=250):
@@ -25,11 +29,11 @@ def _clock(step_ms=250):
 
 
 def _tracer(**options):
-    return Tracer("CASE-T", clock=_clock(), prices=PRICES, **options)
+    return Tracer("CASE-T", clock=_clock(), prices=PRICES, identifiers=IDENTIFIERS, **options)
 
 
 def _primary(**options):
-    return stub_llm(an_intake_reply(), model="fake-primary", **options)
+    return stub_llm(REPLY, model="fake-primary", **options)
 
 
 def _one_call(llm=None, *, fallback=False, prompt=None, tracer=None):
@@ -37,7 +41,7 @@ def _one_call(llm=None, *, fallback=False, prompt=None, tracer=None):
     tracer = tracer or _tracer()
     traced = tracer.wrap(llm or _primary(), fallback=fallback)
     with tracer.agent("intake"):
-        traced("system", prompt or an_application())
+        traced("system", prompt or PROMPT)
     return tracer
 
 
@@ -184,7 +188,7 @@ def test_tracer_span_cost_uses_the_price_of_the_model_that_answered():
 
 def test_tracer_span_cost_of_unpriced_model_is_none():
     # Unknown is not free: a missing price must show as missing, never as $0.
-    llm = stub_llm(an_intake_reply(), model="unpriced-model")
+    llm = stub_llm(REPLY, model="unpriced-model")
 
     assert _one_call(llm).spans[0].cost_usd is None
 
