@@ -70,12 +70,13 @@ def test_ledger_entries_cannot_be_removed():
 
 
 def test_ledger_change_to_appended_data_leaves_entry_unchanged():
-    data = {"annual_mileage": 12000}
+    # Nested on purpose: proposals hold lists (conflicts, factors), and a shallow copy shares them.
+    data = {"conflicts": [{"field": "vehicle_year"}]}
     entry = _append(_ledger(), data=data)
 
-    data["annual_mileage"] = 1
+    data["conflicts"].append({"field": "disclosed_accidents_5y"})
 
-    assert entry.data == {"annual_mileage": 12000}
+    assert entry.data == {"conflicts": [{"field": "vehicle_year"}]}
 
 
 # ---------- one ledger per case ----------
