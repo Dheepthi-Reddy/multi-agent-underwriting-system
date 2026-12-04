@@ -39,6 +39,7 @@ def a_vehicle(**overrides):
     return {**_VEHICLE, **overrides}
 
 
-def an_intake_reply(**overrides):
-    """The JSON text the model returns for an_application(), with fields overridden."""
-    return json.dumps({**_INTAKE_REPLY, **overrides})
+def an_intake_reply(*, drop=(), **overrides):
+    """The JSON text the model returns for an_application(), with fields overridden or dropped."""
+    reply = {**_INTAKE_REPLY, **overrides}
+    return json.dumps({key: value for key, value in reply.items() if key not in drop})
