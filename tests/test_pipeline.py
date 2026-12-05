@@ -6,12 +6,13 @@ run. These tests use the real mock applications, lookups and rulebook, with fake
 replies are the simplest valid ones, so the outcome comes from code, not from a model.
 """
 
+import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from underwriting.applications import load_application
+from underwriting.applications import identifiers, load_application
 from underwriting.cli import summary
 from underwriting.ledger import Ledger
 from underwriting.llm import AllAttemptsFailed, Attempt
@@ -145,12 +146,26 @@ def test_run_case_knocked_out_case_skips_risk_scoring_in_the_ledger():
     assert [entry.step for entry in ledger.entries] == ["intake", "enrichment", "recommendation"]
 
 
-def test_run_case_knocked_out_case_traces_no_risk_scoring():
+def test_run_case_knocked_out_case_traces_risk_scoring_as_skipped():
+    # The trace shows every step, so a reader sees why B has no score rather than a gap.
     tracer = _tracer("CASE-B")
 
     _run("CASE-B", tracer=tracer)
 
-    assert [span.agent for span in tracer.agent_spans] == ["intake", "enrichment", "recommendation"]
+    assert [(span.agent, span.status) for span in tracer.agent_spans] == [
+        ("intake", "ok"),
+        ("enrichment", "ok"),
+        ("risk_scoring", "skipped"),
+        ("recommendation", "ok"),
+    ]
+
+
+def test_run_case_knocked_out_risk_scoring_skip_names_the_knock_out():
+    tracer = _tracer("CASE-B")
+
+    _run("CASE-B", tracer=tracer)
+
+    assert "KO-2" in tracer.agent_spans[2].reason
 
 
 def test_run_case_knocked_out_case_has_no_score():
@@ -207,12 +222,80 @@ def test_run_case_traces_one_roll_up_per_agent_in_order():
     ]
 
 
-def test_run_case_escalated_case_traces_only_the_agents_that_ran():
+def test_run_case_escalated_case_traces_later_steps_as_skipped():
     tracer = _tracer("CASE-C")
 
     _run("CASE-C", llms=_llms(risk_scoring=_timing_out), tracer=tracer)
 
-    assert [span.agent for span in tracer.agent_spans] == ["intake", "enrichment", "risk_scoring"]
+    assert [(span.agent, span.status) for span in tracer.agent_spans] == [
+        ("intake", "ok"),
+        ("enrichment", "ok"),
+        ("risk_scoring", "error"),
+        ("recommendation", "skipped"),
+    ]
+
+
+def test_run_case_skip_after_escalation_names_the_step_that_escalated():
+    tracer = _tracer("CASE-C")
+
+    _run("CASE-C", llms=_llms(risk_scoring=_timing_out), tracer=tracer)
+
+    assert "risk_scoring" in tracer.agent_spans[3].reason
+
+
+def test_run_case_escalated_step_output_says_it_was_escalated():
+    tracer = _tracer("CASE-C")
+
+    _run("CASE-C", llms=_llms(risk_scoring=_timing_out), tracer=tracer)
+
+    assert tracer.agent_spans[2].output.startswith("ESCALATED_TO_HUMAN")
+
+
+# ---------- tracing: what each step received and produced ----------
+
+
+def _spans(case_id):
+    tracer = Tracer(
+        case_id,
+        clock=_clock(),
+        prices={},
+        identifiers=identifiers(
+            load_application(ROOT / "data" / "applications" / f"{case_id}.json")
+        ),
+    )
+    _run(case_id, tracer=tracer)
+    return {span.agent: span for span in tracer.agent_spans}
+
+
+def test_run_case_every_step_that_ran_records_input_and_output():
+    spans = _spans("CASE-C")
+
+    assert all(span.input and span.output for span in spans.values())
+
+
+def test_run_case_intake_input_is_the_application_masked():
+    # The intake step receives the whole form; the trace must not show who the applicant is.
+    application = load_application(ROOT / "data" / "applications" / "CASE-A.json")
+
+    assert application.applicant.name not in _spans("CASE-A")["intake"].input
+
+
+def test_run_case_risk_scoring_input_is_its_view():
+    assert "driver_age" in _spans("CASE-C")["risk_scoring"].input
+
+
+def test_run_case_step_output_is_the_accepted_proposal():
+    assert json.loads(_spans("CASE-C")["recommendation"].output)["decision"] == "refer"
+
+
+def test_run_case_code_only_deny_is_in_the_trace():
+    # B is denied by KO-2 with no model call: the trace still shows the decision.
+    assert json.loads(_spans("CASE-B")["recommendation"].output)["decision"] == "deny"
+
+
+def test_run_case_score_without_a_model_call_is_in_the_trace():
+    # No factor applies to A, so code scores it 0 without a call.
+    assert json.loads(_spans("CASE-A")["risk_scoring"].output)["score"] == 0
 
 
 # ---------- no state shared between cases ----------
