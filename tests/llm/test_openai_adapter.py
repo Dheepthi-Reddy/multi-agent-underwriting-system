@@ -236,3 +236,39 @@ def test_openai_client_reads_the_key_from_the_configured_variable(monkeypatch):
     assert openai_client(timeout=30.0, api_key_env="TEST_OPENAI_KEY").api_key == (
         "test-key-not-used"
     )
+
+
+# ---------- Azure OpenAI: same SDK and Responses API, a deployment and an endpoint ----------
+
+AZURE_ENDPOINT = "https://example-resource.openai.azure.com/openai/v1/"
+
+
+def test_openai_llm_sends_the_deployment_as_the_model_when_set():
+    # Azure routes a request by deployment name, which need not match the model id.
+    assert _sent(deployment="uw-gpt")["model"] == "uw-gpt"
+
+
+def test_openai_llm_reports_the_model_id_not_the_deployment():
+    # Prices are keyed by model id in config/models.toml; a deployment name has none.
+    llm = _llm(FakeOpenAIClient(), deployment="uw-gpt")
+
+    assert llm("system", "prompt").model == MODEL
+
+
+def test_openai_client_uses_the_endpoint_from_the_configured_variable(monkeypatch):
+    monkeypatch.setenv("TEST_OPENAI_KEY", "test-key-not-used")
+    monkeypatch.setenv("TEST_ENDPOINT", AZURE_ENDPOINT)
+
+    client = openai_client(
+        timeout=30.0, api_key_env="TEST_OPENAI_KEY", base_url_env="TEST_ENDPOINT"
+    )
+
+    assert str(client.base_url) == AZURE_ENDPOINT
+
+
+def test_openai_client_without_an_endpoint_variable_calls_openai(monkeypatch):
+    monkeypatch.setenv("TEST_OPENAI_KEY", "test-key-not-used")
+
+    client = openai_client(timeout=30.0, api_key_env="TEST_OPENAI_KEY")
+
+    assert "api.openai.com" in str(client.base_url)

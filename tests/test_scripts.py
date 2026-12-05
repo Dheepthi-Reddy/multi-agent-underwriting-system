@@ -52,7 +52,7 @@ def test_cost_report_names_every_pricing_source(tmp_path, capsys):
     _script("cost_report", _root_with_trace(tmp_path)).main(["CASE-T"])
 
     out = capsys.readouterr().out
-    assert ("platform.claude.com" in out, "developers.openai.com" in out) == (True, True)
+    assert ("platform.claude.com" in out, "azure.microsoft.com" in out) == (True, True)
 
 
 def test_show_trace_prints_the_agent_row(tmp_path, capsys):

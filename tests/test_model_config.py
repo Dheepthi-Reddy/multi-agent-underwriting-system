@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from tests.builders import (
     a_model_config,
     a_model_config_with,
+    a_model_config_with_azure_last_resort,
     a_model_config_with_last_resort,
     a_model_config_without,
 )
@@ -31,7 +32,7 @@ from underwriting.model_config import (
 
 REPO_CONFIG = Path(__file__).resolve().parents[1] / "config" / "models.toml"
 PRICING_PAGE = "https://platform.claude.com/docs/en/about-claude/pricing"
-OPENAI_PRICING_PAGE = "https://developers.openai.com/api/docs/pricing"
+AZURE_PRICING_PAGE = "https://azure.microsoft.com/en-us/pricing/details/azure-openai/"
 
 INVALID_CONFIGS = [
     {"id": "agent-on-unknown-tier", "config": a_model_config_with("agents.intake", "medium")},
@@ -102,6 +103,17 @@ INVALID_CONFIGS = [
         "id": "thinking-on-openai-model",
         "config": a_model_config_with_last_resort("models.fake-gpt.thinking", "between_tools"),
     },
+    {
+        # Azure has no default endpoint: each resource has its own.
+        "id": "azure-without-endpoint-variable",
+        "config": a_model_config_with_azure_last_resort(
+            "providers.azure_openai.base_url_env", None
+        ),
+    },
+    {
+        "id": "blank-deployment",
+        "config": a_model_config_with_azure_last_resort("models.fake-azure-gpt.deployment", " "),
+    },
 ]
 
 # The models each agent calls in the real config. Cheap and quick for reading forms and
@@ -113,8 +125,9 @@ REPO_TIERS = [
     {"agent": "recommendation", "primary": "claude-opus-5-5", "fallback": "claude-sonnet-5-5"},
 ]
 # Every agent's last resort, after both Claude models: another vendor, so an Anthropic-wide
-# outage still ends in a decision rather than an escalation.
-REPO_LAST_RESORT = "gpt-6.2-sol"
+# outage still ends in a decision rather than an escalation. A Global Standard deployment on
+# Azure OpenAI, named after its model.
+REPO_LAST_RESORT = "gpt-6-sol"
 
 
 class _ClientFactory:
@@ -124,10 +137,12 @@ class _ClientFactory:
     def __init__(self):
         self.timeouts = []
         self.key_envs = []
+        self.base_url_envs = []
 
-    def __call__(self, *, timeout, api_key_env):
+    def __call__(self, *, timeout, api_key_env, base_url_env=None):
         self.timeouts.append(timeout)
         self.key_envs.append(api_key_env)
+        self.base_url_envs.append(base_url_env)
         return object()
 
 
@@ -326,6 +341,50 @@ def test_llm_for_gives_the_openai_client_its_key_variable():
     assert factory.key_envs == ["OPENAI_API_KEY"]
 
 
+# ---------- llm_for: an Azure OpenAI deployment as the last resort ----------
+
+
+def _llm_with_azure(agent, openai_factory=None):
+    return llm_for(
+        agent,
+        parse_model_config(a_model_config_with_azure_last_resort()),
+        make_client=_ClientFactory(),
+        make_openai_client=openai_factory or _ClientFactory(),
+    )
+
+
+def test_llm_for_azure_last_resort_is_an_openai_llm():
+    # Same SDK, same Responses API: only the endpoint and the deployment differ.
+    assert isinstance(_llm_with_azure("intake").last_resort, OpenAILLM)
+
+
+def test_llm_for_azure_last_resort_sends_the_deployment():
+    assert _llm_with_azure("intake").last_resort.deployment == "uw-gpt"
+
+
+def test_llm_for_azure_last_resort_keeps_the_model_id_for_pricing():
+    assert _llm_with_azure("intake").last_resort.model == "fake-azure-gpt"
+
+
+def test_llm_for_gives_the_azure_client_its_key_and_endpoint_variables():
+    factory = _ClientFactory()
+
+    _llm_with_azure("intake", openai_factory=factory)
+
+    assert (factory.key_envs, factory.base_url_envs) == (
+        ["AZURE_OPENAI_API_KEY"],
+        ["AZURE_OPENAI_ENDPOINT"],
+    )
+
+
+def test_llm_for_openai_client_gets_no_endpoint_variable():
+    factory = _ClientFactory()
+
+    _llm_with_last_resort("intake", openai_factory=factory)
+
+    assert factory.base_url_envs == [None]
+
+
 def test_llm_for_takes_primary_attempts_from_config():
     config = parse_model_config(a_model_config_with("retry.primary_attempts", 5))
 
@@ -397,6 +456,46 @@ def test_require_api_key_openai_model_with_both_keys_returns_none():
     assert require_api_key(environ, config) is None
 
 
+AZURE = parse_model_config(a_model_config_with_azure_last_resort())
+AZURE_ENVIRON = {
+    "ANTHROPIC_API_KEY": "sk-ant-test",
+    "AZURE_OPENAI_API_KEY": "azure-test",
+    "AZURE_OPENAI_ENDPOINT": "https://example-resource.openai.azure.com/openai/v1/",
+}
+
+
+def test_require_api_key_azure_with_key_and_endpoint_returns_none():
+    assert require_api_key(AZURE_ENVIRON, AZURE) is None
+
+
+@pytest.mark.parametrize("variable", ["AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT"])
+def test_require_api_key_azure_missing_variable_raises_naming_it(variable):
+    environ = {k: v for k, v in AZURE_ENVIRON.items() if k != variable}
+
+    with pytest.raises(MissingAPIKey, match=variable):
+        require_api_key(environ, AZURE)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["https://example-resource.openai.azure.com/", "http://example-resource/openai/v1/"],
+    ids=["no-v1-path", "not-https"],
+)
+def test_require_api_key_azure_endpoint_must_be_the_v1_https_route(endpoint):
+    # A wrong endpoint is a 404 on the first paid attempt; catch it before any case runs.
+    with pytest.raises(MissingAPIKey, match="openai/v1"):
+        require_api_key({**AZURE_ENVIRON, "AZURE_OPENAI_ENDPOINT": endpoint}, AZURE)
+
+
+def test_require_api_key_bad_endpoint_error_does_not_print_it():
+    endpoint = "https://secret-resource.openai.azure.com/"
+
+    with pytest.raises(MissingAPIKey) as raised:
+        require_api_key({**AZURE_ENVIRON, "AZURE_OPENAI_ENDPOINT": endpoint}, AZURE)
+
+    assert "secret-resource" not in str(raised.value)
+
+
 def test_require_api_key_no_openai_model_needs_no_openai_key():
     config = parse_model_config(a_model_config())
 
@@ -445,11 +544,12 @@ def _repo_llm(agent):
 
 def test_repo_config_prices_match_the_pricing_page():
     # Checked against PRICING_PAGE on the date in the file; change both together.
-    # gpt-6.2-sol checked against OPENAI_PRICING_PAGE the same day (short-context prices).
+    # gpt-6-sol: Azure Global Standard, short context, from the Azure Retail Prices API
+    # (meters "6-sol ShortCo Inp/Opt Std Gl"), checked the same day.
     expected = {
         "claude-sonnet-5-5": (2.0, 10.0),
         "claude-opus-5-5": (4.0, 20.0),
-        "gpt-6.2-sol": (2.0, 10.0),
+        "gpt-6-sol": (2.0, 10.0),
     }
 
     assert prices(load_model_config(REPO_CONFIG)) == expected
@@ -461,15 +561,25 @@ def test_repo_config_names_the_pricing_page_as_source():
     assert str(source) == PRICING_PAGE
 
 
-def test_repo_config_names_the_openai_pricing_page_as_source():
-    source = load_model_config(REPO_CONFIG).providers["openai"].pricing_source
+def test_repo_config_names_the_azure_pricing_page_as_source():
+    source = load_model_config(REPO_CONFIG).providers["azure_openai"].pricing_source
 
-    assert str(source) == OPENAI_PRICING_PAGE
+    assert str(source) == AZURE_PRICING_PAGE
+
+
+def test_repo_config_azure_endpoint_variable():
+    assert load_model_config(REPO_CONFIG).providers["azure_openai"].base_url_env == (
+        "AZURE_OPENAI_ENDPOINT"
+    )
+
+
+def test_repo_config_azure_deployment_name():
+    assert load_model_config(REPO_CONFIG).models["gpt-6-sol"].deployment == "gpt-6-sol"
 
 
 @pytest.mark.parametrize(
     ("provider", "variable"),
-    [("anthropic", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY")],
+    [("anthropic", "ANTHROPIC_API_KEY"), ("azure_openai", "AZURE_OPENAI_API_KEY")],
 )
 def test_repo_config_key_variables(provider, variable):
     assert load_model_config(REPO_CONFIG).providers[provider].api_key_env == variable

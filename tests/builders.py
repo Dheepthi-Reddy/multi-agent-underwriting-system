@@ -162,6 +162,31 @@ def a_model_config_with_last_resort(path=None, value=None):
     return config
 
 
+def a_model_config_with_azure_last_resort(path=None, value=None):
+    """The model config plus an Azure OpenAI deployment that each tier tries last. Azure needs
+    an endpoint (read from the variable base_url_env names) and a deployment name."""
+    config = a_model_config()
+    config["providers"]["azure_openai"] = {
+        "api_key_env": "AZURE_OPENAI_API_KEY",
+        "base_url_env": "AZURE_OPENAI_ENDPOINT",
+        "pricing_source": "https://azure.microsoft.com/en-us/pricing/details/azure-openai/",
+    }
+    config["models"]["fake-azure-gpt"] = {
+        "provider": "azure_openai",
+        "deployment": "uw-gpt",
+        "input_per_mtok": 2.0,
+        "output_per_mtok": 10.0,
+        "cache_read_per_mtok": 0.2,
+        "max_tokens": 8192,
+    }
+    for tier in config["tiers"].values():
+        tier["last_resort"] = "fake-azure-gpt"
+    if path is not None:
+        *parents, key = path.split(".")
+        _walk(config, parents)[key] = value
+    return config
+
+
 def a_model_config_without(path):
     """The model config with one key removed, by dotted path, e.g. "pricing.checked_on"."""
     config = a_model_config()
