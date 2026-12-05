@@ -38,7 +38,8 @@ def main(case_ids):
         return
     pricing = config.pricing
     totals = cost_totals(summaries, batch_discount=pricing.batch_discount)
-    print(f"\nprices checked {pricing.checked_on}: {pricing.source}")
+    sources = ", ".join(str(provider.pricing_source) for provider in config.providers.values())
+    print(f"\nprices checked {pricing.checked_on}: {sources}")
     print(f"{totals['cases']} cases, real time: {_usd(totals['real_time_usd'])}"
           f"   batch: {_usd(totals['batch_usd'])}")  # fmt: skip
     print(f"per 1,000 cases, real time: {_usd(totals['real_time_per_1000_usd'], 2)}"

@@ -47,7 +47,7 @@ on screen.
 | Cost per case, normal path | at most $0.05 | $0.0039–0.0209 (mean $0.0114) | **within**, the dearest case at 42% |
 | Cost per case, with retries and fallback | at most $0.15 | drill run $0.0153; ceiling about **$0.049** (calculated below) | **within** |
 | Model calls per case, normal path | at most 4 | 2–4 | **within** |
-| Latency per case, failure path | under 30 s | up to 12 min 6 s before escalation (calculated, section 7) | **not within**, by design (see below) |
+| Latency per case, failure path | under 30 s | up to 15 min 6 s before escalation (calculated, section 7) | **not within**, by design (see below) |
 
 **The cost ceiling (calculated):**
 1. Take the dearest case (C).
@@ -120,16 +120,23 @@ Measured in the drill (`--simulate-timeout CASE-C`, risk scoring only):
 | Opus times out 3×, Sonnet answers | 4 attempts, 3.7 s (1.5 s of it backoff), $0.00391 | **refer**, 8.8 s, $0.01531 |
 | Both time out | 4 attempts, 1.5 s of backoff, $0 | **escalated to a human**, 4.9 s, $0.00366 |
 
+These drills ran before the OpenAI last resort was added. With it, `--fallback-down` times out
+5 attempts (the last on `gpt-6.2-sol`) before escalating; the outcome is the same.
+
 The simulated timeouts fail at once, so the drill measures the path, not the wait. With real
 timeouts, the retry settings in `config/models.toml` set the bound (calculated):
 
 | Tier | Agents | Timeout per attempt | Worst case per agent |
 |---|---|---|---|
-| fast | intake, enrichment | 30 s | 4 × 30 s + 1.5 s = **121.5 s** |
-| strong | risk scoring, recommendation | 60 s | 4 × 60 s + 1.5 s = **241.5 s** |
+| fast | intake, enrichment | 30 s | 5 × 30 s + 1.5 s = **151.5 s** |
+| strong | risk scoring, recommendation | 60 s | 5 × 60 s + 1.5 s = **301.5 s** |
 
-**A case waits at most 12 min 6 s before it is escalated, never silently approved.** When the
-fallback answers, the case finishes with a cheaper model and the same outcome.
+Five attempts: three on the primary, one on the Claude fallback, one on the OpenAI last resort.
+**A case waits at most 15 min 6 s before it is escalated, never silently approved.** When a
+backup answers, the case finishes with the same outcome.
+
+**The last resort does not raise the cost ceiling:** `gpt-6.2-sol` costs the same as Sonnet 5.5
+($2 / $10), and it only runs after both Claude attempts failed, which are counted at $0.
 
 ## 8. Scale and throughput
 

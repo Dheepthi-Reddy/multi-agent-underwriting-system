@@ -82,37 +82,51 @@ The factor catalogue, weight ranges and bands (low 0–39, medium 40–69, high 
 
 | Error | Handling |
 |---|---|
-| Timeout, 429, 529 overloaded, 5xx, connection | Retry on the primary model with exponential backoff (3 attempts, sleep injected), then **1 attempt on the fallback model**, then escalate |
+| Timeout, 429, 529 overloaded, 5xx, connection | Retry on the primary model with exponential backoff (3 attempts, sleep injected), then **1 attempt on the fallback model**, then **1 attempt on the last resort, `gpt-6.2-sol` on OpenAI**, then escalate |
 | Request rejected (400/401/403/404: our configuration) | No retry; escalate |
-| Bad reply (not JSON, wrong shape, out of range) | Gatekeeper rejects; rerun once with feedback; then escalate |
+| Bad reply (not JSON, wrong shape, out of range, cut off, refused) | Gatekeeper rejects; rerun once with feedback; then escalate |
 
-**Fallback is same-provider and cross-tier:** fast falls back to the strong model and strong to the fast model, so the fallback is always a different model. No second vendor is involved, so applicant data goes to one processor only.
+Attempts, backoff and runs per step are in `config/models.toml [retry]`; code has no default of its own.
 
-**Escalation:** a ledger entry, `status = ESCALATED_TO_HUMAN` with `escalation_reason`, `recommendation = None`, and later steps skipped. The CLI prints one line, such as `CASE-B escalated: risk_scoring failed after 4 attempts (3 on <primary>, 1 on <fallback>)`, and exits **0**. An escalation is a correct, designed outcome; exit code 1 would signal a crash and hide the other cases in a batch. The real failure would be a silent approve.
+**Fallback is cross-tier; the last resort is cross-vendor.**
+- Fast falls back to the strong model and strong to the fast model, so the fallback is always a different model.
+- When both Claude models fail, which is what an Anthropic-wide outage looks like, one OpenAI call is tried before escalating, so an outage does not stop every decision.
+- **Data:** in that case the statement and the masked view go to a second processor. Requests are sent with `store=False`, which is fixed in code, not a setting. The insurer's data policy must allow a second vendor; if it does not, remove `last_resort` from both tiers and no OpenAI key is needed.
+- A normal run makes no OpenAI call; it only checks that the key is set.
 
-**Simulation (Part 5):** `python -m underwriting CASE-C --simulate-timeout CASE-C` makes the risk scoring primary model time out for that case only, so the fallback recovers. Adding `--fallback-down` makes the fallback time out too, so the case escalates. The fault replaces the model beneath the tracer, so the retries, backoff, fallback, tracing and escalation are the real ones.
+**Escalation:** a ledger entry, `status = ESCALATED_TO_HUMAN` with `escalation_reason`, `recommendation = None`, and later steps skipped. The CLI prints one line, such as `CASE-B escalated: risk_scoring failed after 5 attempts (3 on <primary>, 1 on <fallback>, 1 on <last resort>)`, and exits **0**. An escalation is a correct, designed outcome; exit code 1 would signal a crash and hide the other cases in a batch. The real failure would be a silent approve.
+
+**Simulation (Part 5):** `python -m underwriting CASE-C --simulate-timeout CASE-C` makes the risk scoring primary model time out for that case only, so the fallback recovers. Adding `--fallback-down` makes the fallback and the last resort time out too, so the case escalates. The fault replaces the model beneath the tracer, so the retries, backoff, fallback, tracing and escalation are the real ones.
 
 ## 6. Models (`config/models.toml`)
 
-| Tier | Steps | Primary → fallback | Effort | Timeout |
+| Tier | Steps | Primary → fallback → last resort | Effort | Timeout |
 |---|---|---|---|---|
-| fast | intake, enrichment | `claude-sonnet-5-5` → `claude-opus-5-5` | low | 30 s |
-| strong | risk_scoring, recommendation | `claude-opus-5-5` → `claude-sonnet-5-5` | medium | 60 s |
+| fast | intake, enrichment | `claude-sonnet-5-5` → `claude-opus-5-5` → `gpt-6.2-sol` | low | 30 s |
+| strong | risk_scoring, recommendation | `claude-opus-5-5` → `claude-sonnet-5-5` → `gpt-6.2-sol` | medium | 60 s |
 
-Prices per million tokens: Sonnet 5.5 $2.00 in / $10.00 out, Opus 5.5 $4.00 / $20.00. They are recorded with `checked_on = 2026-12-04` and the URL of the official pricing page. **Thinking is set per model:** Sonnet 5.5 runs with thinking off (`between_tools`). Opus 5.5 cannot turn thinking off, so no thinking setting is sent, and its thinking tokens are billed as output. The config is checked when it is loaded, before any case runs. A run fails if:
+Prices per million tokens: Sonnet 5.5 $2.00 in / $10.00 out, Opus 5.5 $4.00 / $20.00, gpt-6.2-sol $2.00 / $10.00. They are recorded with `checked_on = 2026-12-04` and each provider's pricing page.
+
+**What lives where:**
+- **`config/models.toml`:** models, tiers, prices, retry settings, and for each provider the *name* of its key variable (`api_key_env`).
+- **`.env`:** the keys themselves. It is git-ignored and never read by anyone but the program.
+- **`config/prompts.toml`:** every system prompt and the rerun feedback text. Code builds only each case's data and the tags around it. **Thinking is set per model:** Sonnet 5.5 runs with thinking off (`between_tools`). Opus 5.5 cannot turn thinking off, so no thinking setting is sent, and its thinking tokens are billed as output. The config is checked when it is loaded, before any case runs. A run fails if:
 - an agent has no tier;
 - a tier model has no price;
-- a fallback is the same model as its primary;
-- the thinking setting is invalid (`disabled` is a 400 on Sonnet 5.5);
-- the API key is missing.
+- a tier repeats a model (primary, fallback and last resort must differ);
+- a model's provider is not configured;
+- the thinking setting is invalid (`disabled` is a 400 on Sonnet 5.5), or set on an OpenAI model;
+- the key of any provider a tier uses is missing;
+- a prompt is missing, or a template lacks its placeholder (`{catalogue}`, `{reasons}`).
 
 Cost per case, real-time against batch, and the conclusion are in [COST_LATENCY.md](COST_LATENCY.md).
 
 | Change | Files touched |
 |---|---|
-| Model, tier, fallback, price, timeout, thinking | 1: `config/models.toml` |
+| Model, tier, fallback, last resort, price, timeout, thinking, retries, key variable | 1: `config/models.toml` |
+| Prompt wording | 1: `config/prompts.toml` |
 | Factor, weight, band, rule threshold | 1: `config/rulebook.toml` |
-| New provider | New adapter + 1 import line + config + dependency |
+| New provider | New adapter (as `llm/openai_adapter.py`) + 1 branch in `model_config` + config + dependency |
 | Agents, pipeline, gatekeeper | 0 |
 
 ## 7. Tracing and audit
@@ -141,7 +155,7 @@ Measured on the live run of 2026-12-04 (`python -m underwriting`, then `python s
 | Cost per case | at most $0.05 | $0.0039–0.0209 | within |
 | Cost with retries and fallback | at most $0.15 | ceiling ≈ $0.049 (calculated) | within |
 | Model calls per case | at most 4 | 2–4 | within |
-| Latency on the failure path | under 30 s | up to 12 min 6 s | not within, by design: the case escalates to a human |
+| Latency on the failure path | under 30 s | up to 15 min 6 s | not within, by design: the case escalates to a human |
 
 **Where the cost goes:**
 - **Per agent (3 cases):** recommendation 43% of cost / 27% of time, risk scoring 27% / 16%, intake 16% / 25%, enrichment 14% / 32%. Cost is concentrated; time is spread out.
@@ -155,7 +169,7 @@ Measured on the live run of 2026-12-04 (`python -m underwriting`, then `python s
 
 **Latency and failure:**
 - A case takes **3.4–7.4 s**: Sonnet calls 1.0–1.7 s, Opus calls 1.9–2.5 s.
-- With retries and fallback, a case waits at most **12 min 6 s** before it is escalated to a human, never approved silently.
+- With retries, fallback and last resort, a case waits at most **15 min 6 s** before it is escalated to a human, never approved silently.
 - In the drill:
   - when the fallback answered, case C finished in 8.8 s with the same outcome (refer), for $0.015;
   - when both models failed, the case escalated after $0.004.

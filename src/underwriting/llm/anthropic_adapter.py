@@ -5,6 +5,8 @@ and turns every SDK error into one of ours so ResilientLLM knows what to retry. 
 retries are off (see anthropic_client): ResilientLLM owns retrying and the fallback.
 """
 
+import os
+
 import anthropic
 
 from underwriting.llm.errors import (
@@ -18,9 +20,10 @@ from underwriting.llm.types import LLMResponse
 
 
 class AnthropicLLM:
-    def __init__(self, model, *, client, max_tokens=1024, effort="low", thinking=None):
-        """`thinking` is sent only when set: {"type": "between_tools"} turns it off on
-        Sonnet 5.5; Opus 5.5 cannot turn it off, so leave it unset there."""
+    def __init__(self, model, *, client, max_tokens, effort, thinking=None):
+        """max_tokens and effort come from config/models.toml. `thinking` is sent only when
+        set: {"type": "between_tools"} turns it off on Sonnet 5.5; Opus 5.5 cannot turn it off,
+        so leave it unset there."""
         self.model = model
         self.client = client
         self.max_tokens = max_tokens
@@ -66,6 +69,6 @@ class AnthropicLLM:
             raise LLMRequestRejected(status) from error
 
 
-def anthropic_client(*, timeout):
-    """The real SDK client: key from the environment (ANTHROPIC_API_KEY), SDK retries off."""
-    return anthropic.Anthropic(max_retries=0, timeout=timeout)
+def anthropic_client(*, timeout, api_key_env):
+    """The real SDK client: the key from the variable config names, SDK retries off."""
+    return anthropic.Anthropic(api_key=os.environ[api_key_env], max_retries=0, timeout=timeout)
