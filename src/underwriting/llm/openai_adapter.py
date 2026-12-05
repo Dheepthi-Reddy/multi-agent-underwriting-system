@@ -1,4 +1,8 @@
-"""OpenAILLM: an OpenAI model behind the same llm(system, prompt) -> LLMResponse shape.
+"""OpenAILLM: an OpenAI model, on OpenAI or on Azure OpenAI, behind the same
+llm(system, prompt) -> LLMResponse shape.
+
+Azure's v1 route takes the same SDK client and the same Responses API; it differs only in the
+endpoint (base_url) and in routing by deployment name rather than model id.
 
 The last resort, tried once after both Claude models fail, so an Anthropic-wide outage still
 ends in a decision. Like AnthropicLLM: one request through the Responses API, the reply text
@@ -21,8 +25,10 @@ from underwriting.llm.types import LLMResponse
 
 
 class OpenAILLM:
-    def __init__(self, model, *, client, max_tokens, effort):
+    def __init__(self, model, *, client, max_tokens, effort, deployment=None):
+        """`deployment` is the name Azure routes by; None sends the model id, as OpenAI needs."""
         self.model = model
+        self.deployment = deployment
         self.client = client
         self.max_tokens = max_tokens
         self.effort = effort
@@ -58,7 +64,7 @@ class OpenAILLM:
     def _send(self, system, prompt):
         try:
             return self.client.responses.create(
-                model=self.model,
+                model=self.deployment or self.model,
                 instructions=system,
                 input=prompt,
                 max_output_tokens=self.max_tokens,
@@ -80,6 +86,10 @@ class OpenAILLM:
             raise LLMRequestRejected(status) from error
 
 
-def openai_client(*, timeout, api_key_env):
-    """The real SDK client: the key from the variable config names, SDK retries off."""
-    return openai.OpenAI(api_key=os.environ[api_key_env], max_retries=0, timeout=timeout)
+def openai_client(*, timeout, api_key_env, base_url_env=None):
+    """The real SDK client: the key, and for Azure the endpoint, from the variables config
+    names; SDK retries off. Without an endpoint variable it calls api.openai.com."""
+    base_url = os.environ[base_url_env] if base_url_env else None
+    return openai.OpenAI(
+        api_key=os.environ[api_key_env], base_url=base_url, max_retries=0, timeout=timeout
+    )

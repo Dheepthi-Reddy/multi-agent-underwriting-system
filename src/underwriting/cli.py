@@ -4,11 +4,12 @@ Failure drill (risk scoring on one case times out; the rest runs normally):
     python -m underwriting CASE-C --simulate-timeout CASE-C                  # fallback recovers
     python -m underwriting CASE-C --simulate-timeout CASE-C --fallback-down  # case escalates
 
-Calls the paid Anthropic API, and OpenAI only as the last resort. Needs the keys that
-config/models.toml [providers] names (ANTHROPIC_API_KEY, OPENAI_API_KEY) in .env. For each
-case it writes the ledger to runs/<case>.jsonl and the trace to traces/<case>.jsonl (both
-git-ignored), replacing any earlier run of that case, and prints one line. An escalated case
-is a designed outcome, not a crash, so the exit code stays 0.
+Calls the paid Anthropic API, and Azure OpenAI only as the last resort. Needs the variables
+config/models.toml [providers] names (ANTHROPIC_API_KEY, AZURE_OPENAI_API_KEY,
+AZURE_OPENAI_ENDPOINT) in .env. For each case it writes the ledger to runs/<case>.jsonl and
+the trace to traces/<case>.jsonl (both git-ignored), replacing any earlier run of that case,
+and prints one line. An escalated case is a designed outcome, not a crash, so the exit code
+stays 0.
 """
 
 import argparse

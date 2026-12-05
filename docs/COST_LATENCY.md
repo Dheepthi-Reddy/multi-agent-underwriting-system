@@ -121,7 +121,7 @@ Measured in the drill (`--simulate-timeout CASE-C`, risk scoring only):
 | Both time out | 4 attempts, 1.5 s of backoff, $0 | **escalated to a human**, 4.9 s, $0.00366 |
 
 These drills ran before the OpenAI last resort was added. With it, `--fallback-down` times out
-5 attempts (the last on `gpt-6.2-sol`) before escalating; the outcome is the same.
+5 attempts (the last on `gpt-6-sol`, Azure) before escalating; the outcome is the same.
 
 The simulated timeouts fail at once, so the drill measures the path, not the wait. With real
 timeouts, the retry settings in `config/models.toml` set the bound (calculated):
@@ -135,7 +135,7 @@ Five attempts: three on the primary, one on the Claude fallback, one on the Open
 **A case waits at most 15 min 6 s before it is escalated, never silently approved.** When a
 backup answers, the case finishes with the same outcome.
 
-**The last resort does not raise the cost ceiling:** `gpt-6.2-sol` costs the same as Sonnet 5.5
+**The last resort does not raise the cost ceiling:** `gpt-6-sol` on Azure Global Standard costs the same as Sonnet 5.5
 ($2 / $10), and it only runs after both Claude attempts failed, which are counted at $0.
 
 ## 8. Scale and throughput

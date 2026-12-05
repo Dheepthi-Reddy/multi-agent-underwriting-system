@@ -476,6 +476,13 @@ def test_require_api_key_azure_missing_variable_raises_naming_it(variable):
         require_api_key(environ, AZURE)
 
 
+def test_require_api_key_azure_missing_endpoint_says_to_add_it_to_env():
+    environ = {k: v for k, v in AZURE_ENVIRON.items() if k != "AZURE_OPENAI_ENDPOINT"}
+
+    with pytest.raises(MissingAPIKey, match=r"AZURE_OPENAI_ENDPOINT is not set.*\.env"):
+        require_api_key(environ, AZURE)
+
+
 @pytest.mark.parametrize(
     "endpoint",
     ["https://example-resource.openai.azure.com/", "http://example-resource/openai/v1/"],
