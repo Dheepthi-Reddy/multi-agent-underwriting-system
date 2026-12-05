@@ -27,7 +27,7 @@ from underwriting.llm.resilient import ResilientLLM
 
 AgentName = Literal["intake", "enrichment", "risk_scoring", "recommendation"]
 AGENTS = ("intake", "enrichment", "risk_scoring", "recommendation")
-ProviderName = Literal["anthropic", "openai"]
+ProviderName = Literal["anthropic", "openai", "azure_openai"]
 MODEL_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "models.toml"
 
 
@@ -45,9 +45,11 @@ class Pricing(_Strict):
 
 
 class Provider(_Strict):
-    """Where a vendor's key is read from (the variable's name, never the key) and its prices."""
+    """Where a vendor's key, and for Azure its endpoint, are read from (the variables' names,
+    never the values), and where its prices were checked."""
 
     api_key_env: str = Field(pattern=r"\S")
+    base_url_env: str | None = Field(default=None, pattern=r"\S")
     pricing_source: HttpUrl
 
 
@@ -64,6 +66,8 @@ class Model(_Strict):
     """One model's prices in $ per million tokens, and how it is called."""
 
     provider: ProviderName = "anthropic"
+    # Azure routes by deployment name; prices stay keyed by the model id.
+    deployment: str | None = Field(default=None, pattern=r"\S")
     input_per_mtok: PositiveFloat
     output_per_mtok: PositiveFloat
     cache_read_per_mtok: PositiveFloat
@@ -90,6 +94,9 @@ class ModelConfig(_Strict):
 
     @model_validator(mode="after")
     def _consistent(self):
+        azure = self.providers.get("azure_openai")
+        if azure is not None and azure.base_url_env is None:
+            raise ValueError("provider azure_openai needs base_url_env: each resource has its own")
         missing = [agent for agent in AGENTS if agent not in self.agents]
         if missing:
             raise ValueError(f"agents without a tier: {', '.join(missing)}")
@@ -144,15 +151,21 @@ def llm_for(
     """
     wrap = wrap or (lambda client, *, fallback: client)
     tier = config.tiers[config.agents[agent]]
-    factories = {"anthropic": make_client, "openai": make_openai_client}
+    factories = {
+        "anthropic": make_client,
+        "openai": make_openai_client,
+        "azure_openai": make_openai_client,
+    }
     clients = {}
 
     def build(name, *, fallback):
         model = config.models[name]
         if model.provider not in clients:
-            clients[model.provider] = factories[model.provider](
-                timeout=tier.timeout_s, api_key_env=config.providers[model.provider].api_key_env
-            )
+            provider = config.providers[model.provider]
+            settings = {"timeout": tier.timeout_s, "api_key_env": provider.api_key_env}
+            if provider.base_url_env:
+                settings["base_url_env"] = provider.base_url_env
+            clients[model.provider] = factories[model.provider](**settings)
         return wrap(_llm(name, model, tier, clients[model.provider]), fallback=fallback)
 
     return ResilientLLM(
@@ -165,8 +178,14 @@ def llm_for(
 
 
 def _llm(name, model, tier, client):
-    if model.provider == "openai":
-        return OpenAILLM(name, client=client, max_tokens=model.max_tokens, effort=tier.effort)
+    if model.provider in ("openai", "azure_openai"):
+        return OpenAILLM(
+            name,
+            client=client,
+            max_tokens=model.max_tokens,
+            effort=tier.effort,
+            deployment=model.deployment,
+        )
     return AnthropicLLM(
         name,
         client=client,
@@ -177,8 +196,9 @@ def _llm(name, model, tier, client):
 
 
 def require_api_key(environ, config):
-    """Fails fast when the key of any provider a tier uses is missing or blank. Reads the
-    variable named in config; never prints the key."""
+    """Fails fast when the key of any provider a tier uses is missing or blank, or its endpoint
+    (Azure) is missing or not the v1 HTTPS route. Reads the variables named in config; never
+    prints a key or an endpoint."""
     used = {
         config.models[model].provider for tier in config.tiers.values() for model in _chain(tier)
     }
@@ -187,3 +207,15 @@ def require_api_key(environ, config):
             raise MissingAPIKey(
                 f"{provider.api_key_env} is not set: add it to .env in the project root"
             )
+        if name in used and provider.base_url_env:
+            _check_endpoint(environ, provider.base_url_env)
+
+
+def _check_endpoint(environ, variable):
+    endpoint = environ.get(variable, "").strip()
+    if not endpoint:
+        raise MissingAPIKey(f"{variable} is not set: add it to .env in the project root")
+    if not (endpoint.startswith("https://") and endpoint.rstrip("/").endswith("/openai/v1")):
+        raise MissingAPIKey(
+            f"{variable} must be https://<resource>.openai.azure.com/openai/v1/ (value not shown)"
+        )

@@ -82,7 +82,7 @@ The factor catalogue, weight ranges and bands (low 0–39, medium 40–69, high 
 
 | Error | Handling |
 |---|---|
-| Timeout, 429, 529 overloaded, 5xx, connection | Retry on the primary model with exponential backoff (3 attempts, sleep injected), then **1 attempt on the fallback model**, then **1 attempt on the last resort, `gpt-6.2-sol` on OpenAI**, then escalate |
+| Timeout, 429, 529 overloaded, 5xx, connection | Retry on the primary model with exponential backoff (3 attempts, sleep injected), then **1 attempt on the fallback model**, then **1 attempt on the last resort, `gpt-6-sol` on Azure OpenAI**, then escalate |
 | Request rejected (400/401/403/404: our configuration) | No retry; escalate |
 | Bad reply (not JSON, wrong shape, out of range, cut off, refused) | Gatekeeper rejects; rerun once with feedback; then escalate |
 
@@ -90,9 +90,10 @@ Attempts, backoff and runs per step are in `config/models.toml [retry]`; code ha
 
 **Fallback is cross-tier; the last resort is cross-vendor.**
 - Fast falls back to the strong model and strong to the fast model, so the fallback is always a different model.
-- When both Claude models fail, which is what an Anthropic-wide outage looks like, one OpenAI call is tried before escalating, so an outage does not stop every decision.
-- **Data:** in that case the statement and the masked view go to a second processor. Requests are sent with `store=False`, which is fixed in code, not a setting. The insurer's data policy must allow a second vendor; if it does not, remove `last_resort` from both tiers and no OpenAI key is needed.
-- A normal run makes no OpenAI call; it only checks that the key is set.
+- When both Claude models fail, which is what an Anthropic-wide outage looks like, one call to our Azure OpenAI deployment is tried before escalating, so an outage does not stop every decision.
+- **Data:** in that case the statement and the masked view go to our own Azure subscription (Microsoft as processor), not to a third party's consumer service. Requests are sent with `store=False`, which is fixed in code, not a setting; Azure otherwise keeps response data for 30 days. The insurer's data policy must allow it; if it does not, remove `last_resort` from both tiers and no Azure variables are needed.
+- **Azure specifics:** same `openai` SDK and Responses API, pointed at the resource's `/openai/v1/` endpoint, with the deployment name sent as the model. The endpoint is checked at start-up (HTTPS, `/openai/v1` route) and never printed.
+- A normal run makes no Azure call; it only checks that the key and endpoint are set.
 
 **Escalation:** a ledger entry, `status = ESCALATED_TO_HUMAN` with `escalation_reason`, `recommendation = None`, and later steps skipped. The CLI prints one line, such as `CASE-B escalated: risk_scoring failed after 5 attempts (3 on <primary>, 1 on <fallback>, 1 on <last resort>)`, and exits **0**. An escalation is a correct, designed outcome; exit code 1 would signal a crash and hide the other cases in a batch. The real failure would be a silent approve.
 
@@ -102,21 +103,23 @@ Attempts, backoff and runs per step are in `config/models.toml [retry]`; code ha
 
 | Tier | Steps | Primary → fallback → last resort | Effort | Timeout |
 |---|---|---|---|---|
-| fast | intake, enrichment | `claude-sonnet-5-5` → `claude-opus-5-5` → `gpt-6.2-sol` | low | 30 s |
-| strong | risk_scoring, recommendation | `claude-opus-5-5` → `claude-sonnet-5-5` → `gpt-6.2-sol` | medium | 60 s |
+| fast | intake, enrichment | `claude-sonnet-5-5` → `claude-opus-5-5` → `gpt-6-sol` (Azure) | low | 30 s |
+| strong | risk_scoring, recommendation | `claude-opus-5-5` → `claude-sonnet-5-5` → `gpt-6-sol` (Azure) | medium | 60 s |
 
-Prices per million tokens: Sonnet 5.5 $2.00 in / $10.00 out, Opus 5.5 $4.00 / $20.00, gpt-6.2-sol $2.00 / $10.00. They are recorded with `checked_on = 2026-12-04` and each provider's pricing page.
+Prices per million tokens: Sonnet 5.5 $2.00 in / $10.00 out, Opus 5.5 $4.00 / $20.00, gpt-6-sol on Azure Global Standard $2.00 / $10.00. They are recorded with `checked_on = 2026-12-04` and each provider's pricing page.
 
 **What lives where:**
-- **`config/models.toml`:** models, tiers, prices, retry settings, and for each provider the *name* of its key variable (`api_key_env`).
-- **`.env`:** the keys themselves. It is git-ignored and never read by anyone but the program.
-- **`config/prompts.toml`:** every system prompt and the rerun feedback text. Code builds only each case's data and the tags around it. **Thinking is set per model:** Sonnet 5.5 runs with thinking off (`between_tools`). Opus 5.5 cannot turn thinking off, so no thinking setting is sent, and its thinking tokens are billed as output. The config is checked when it is loaded, before any case runs. A run fails if:
+- **`config/models.toml`:** models, tiers, prices, retry settings, the Azure deployment name, and for each provider the *names* of its variables (`api_key_env`, and for Azure `base_url_env`).
+- **`.env`:** the values: both keys and the Azure endpoint. It is git-ignored and never read by anyone but the program.
+- **`config/prompts.toml`:** every system prompt and the rerun feedback text. Code builds only each case's data and the tags around it.
+
+**Thinking is set per model:** Sonnet 5.5 runs with thinking off (`between_tools`). Opus 5.5 cannot turn thinking off, so no thinking setting is sent, and its thinking tokens are billed as output. The config is checked when it is loaded, before any case runs. A run fails if:
 - an agent has no tier;
 - a tier model has no price;
 - a tier repeats a model (primary, fallback and last resort must differ);
 - a model's provider is not configured;
 - the thinking setting is invalid (`disabled` is a 400 on Sonnet 5.5), or set on an OpenAI model;
-- the key of any provider a tier uses is missing;
+- the key of any provider a tier uses is missing, or Azure's endpoint is missing or not the `https://…/openai/v1/` route;
 - a prompt is missing, or a template lacks its placeholder (`{catalogue}`, `{reasons}`).
 
 Cost per case, real-time against batch, and the conclusion are in [COST_LATENCY.md](COST_LATENCY.md).

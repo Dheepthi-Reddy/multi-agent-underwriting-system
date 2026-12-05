@@ -14,11 +14,16 @@ batch_discount = 0.5
 api_key_env = "ANTHROPIC_API_KEY"
 pricing_source = "https://platform.claude.com/docs/en/about-claude/pricing"
 
-[providers.openai]
-# Used only as the last resort, after both Claude models fail. Without an OpenAI model in a
-# tier, no OpenAI key is needed.
-api_key_env = "OPENAI_API_KEY"
-pricing_source = "https://developers.openai.com/api/docs/pricing"
+[providers.azure_openai]
+# Used only as the last resort, after both Claude models fail. Without an Azure model in a
+# tier, neither variable is needed. The endpoint names our Azure resource, so it stays in
+# .env with the key: https://<resource>.openai.azure.com/openai/v1/
+# (A plain OpenAI account would be [providers.openai] with api_key_env only.)
+api_key_env = "AZURE_OPENAI_API_KEY"
+base_url_env = "AZURE_OPENAI_ENDPOINT"
+# The page draws its prices with JavaScript; the numbers below are from the Azure Retail
+# Prices API (prices.azure.com/api/retail/prices), meters "6-sol ShortCo ... Std Gl".
+pricing_source = "https://azure.microsoft.com/en-us/pricing/details/azure-openai/"
 
 [retry]
 # Tries on the primary model; the waits between them start here and double (0.5 s, 1 s).
@@ -45,13 +50,15 @@ cache_read_per_mtok = 0.20
 # Opus 5.5 always thinks, and thinking counts towards max_tokens: leave it room.
 max_tokens = 8192
 
-# Short-context prices (prompts up to 272K tokens; ours are about 2K). Quoted because the id
-# has a dot, which TOML would otherwise read as a nested table.
-[models."gpt-6.2-sol"]
-provider = "openai"
+# Azure OpenAI, Global Standard deployment, short-context prices (prompts up to 272K tokens;
+# ours are about 2K).
+[models.gpt-6-sol]
+provider = "azure_openai"
+# The deployment's name in Azure AI Foundry; Azure routes requests by it.
+deployment = "gpt-6-sol"
 input_per_mtok = 2.00
 output_per_mtok = 10.00
-cache_read_per_mtok = 0.10
+cache_read_per_mtok = 0.20
 # It reasons, and reasoning counts towards the limit, as Opus's thinking does.
 max_tokens = 8192
 
@@ -61,7 +68,7 @@ max_tokens = 8192
 # Reading a form's statement and comparing records: short, well-defined work.
 primary = "claude-sonnet-5-5"
 fallback = "claude-opus-5-5"
-last_resort = "gpt-6.2-sol"
+last_resort = "gpt-6-sol"
 effort = "low"
 timeout_s = 30
 
@@ -69,7 +76,7 @@ timeout_s = 30
 # Scoring risk and recommending a decision: the judgement calls.
 primary = "claude-opus-5-5"
 fallback = "claude-sonnet-5-5"
-last_resort = "gpt-6.2-sol"
+last_resort = "gpt-6-sol"
 effort = "medium"
 timeout_s = 60
 
