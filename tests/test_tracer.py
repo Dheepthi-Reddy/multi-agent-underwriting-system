@@ -63,6 +63,8 @@ def _resilient_all_failed(tracer):
     llm = ResilientLLM(
         primary=tracer.wrap(primary),
         fallback=tracer.wrap(fallback, fallback=True),
+        attempts=3,
+        base_delay=0.5,
         sleep=lambda seconds: None,
     )
     with tracer.agent("risk_scoring"):

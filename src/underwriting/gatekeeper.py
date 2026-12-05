@@ -7,6 +7,7 @@ inside the LLM client. Any other exception is a bug and is not caught.
 """
 
 from underwriting.llm import AllAttemptsFailed, InvalidLLMOutput, LLMError
+from underwriting.model_config import MODEL_CONFIG_PATH, load_model_config
 from underwriting.record import CaseRecord
 from underwriting.schemas import (
     EnrichmentProposal,
@@ -15,7 +16,8 @@ from underwriting.schemas import (
     RiskProposal,
 )
 
-MAX_RUNS = 2
+# Runs per step: the first, then one rerun with feedback. Set in config/models.toml [retry].
+MAX_RUNS = load_model_config(MODEL_CONFIG_PATH).retry.runs_per_step
 MIN_LICENSING_AGE = 15
 
 

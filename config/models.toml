@@ -1,16 +1,35 @@
-# Which model each agent calls, its fallback, and what every token costs.
-# Read by underwriting.model_config and checked when loaded: a missing price, an agent
-# without a tier or a fallback equal to its primary stops the run before any paid call.
+# Which model each agent calls, its fallback and last resort, how often to retry, and what
+# every token costs. Read by underwriting.model_config and checked when loaded: a missing
+# price, an agent without a tier or a model repeated in a tier stops the run before any paid
+# call. The API keys themselves are only in .env; this file names the variable to read.
 
 [pricing]
-# Check the prices on this page again before quoting any cost; update both lines together.
+# Check the prices on each provider's pricing_source again before quoting any cost, and
+# update this date with them.
 checked_on = 2026-12-04
-source = "https://platform.claude.com/docs/en/about-claude/pricing"
 # The Message Batches API bills every token at half the standard price.
 batch_discount = 0.5
 
+[providers.anthropic]
+api_key_env = "ANTHROPIC_API_KEY"
+pricing_source = "https://platform.claude.com/docs/en/about-claude/pricing"
+
+[providers.openai]
+# Used only as the last resort, after both Claude models fail. Without an OpenAI model in a
+# tier, no OpenAI key is needed.
+api_key_env = "OPENAI_API_KEY"
+pricing_source = "https://developers.openai.com/api/docs/pricing"
+
+[retry]
+# Tries on the primary model; the waits between them start here and double (0.5 s, 1 s).
+primary_attempts = 3
+backoff_base_s = 0.5
+# A step whose reply the gatekeeper rejects is rerun once with the reasons, then escalated.
+runs_per_step = 2
+
 # Prices in $ per million tokens.
 [models.claude-sonnet-5-5]
+provider = "anthropic"
 input_per_mtok = 2.00
 output_per_mtok = 10.00
 cache_read_per_mtok = 0.10
@@ -19,17 +38,30 @@ max_tokens = 2048
 thinking = "between_tools"
 
 [models.claude-opus-5-5]
+provider = "anthropic"
 input_per_mtok = 4.00
 output_per_mtok = 20.00
 cache_read_per_mtok = 0.20
 # Opus 5.5 always thinks, and thinking counts towards max_tokens: leave it room.
 max_tokens = 8192
 
-# Each tier: the model tried first (3 attempts with backoff), then its fallback (1 attempt).
+# Short-context prices (prompts up to 272K tokens; ours are about 2K). Quoted because the id
+# has a dot, which TOML would otherwise read as a nested table.
+[models."gpt-6.2-sol"]
+provider = "openai"
+input_per_mtok = 2.00
+output_per_mtok = 10.00
+cache_read_per_mtok = 0.10
+# It reasons, and reasoning counts towards the limit, as Opus's thinking does.
+max_tokens = 8192
+
+# Each tier: the model tried first ([retry] primary_attempts, with backoff), then its fallback
+# (1 attempt), then its last resort on another vendor (1 attempt), then escalation.
 [tiers.fast]
 # Reading a form's statement and comparing records: short, well-defined work.
 primary = "claude-sonnet-5-5"
 fallback = "claude-opus-5-5"
+last_resort = "gpt-6.2-sol"
 effort = "low"
 timeout_s = 30
 
@@ -37,6 +69,7 @@ timeout_s = 30
 # Scoring risk and recommending a decision: the judgement calls.
 primary = "claude-opus-5-5"
 fallback = "claude-sonnet-5-5"
+last_resort = "gpt-6.2-sol"
 effort = "medium"
 timeout_s = 60
 

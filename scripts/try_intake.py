@@ -30,9 +30,11 @@ USAGE = {"input_tokens", "output_tokens", "model"}
 
 def main(case_ids):
     load_dotenv()
-    require_api_key(os.environ)
-    # Intake's tier in config/models.toml: Sonnet 5.5 with thinking off, Opus 5.5 as fallback.
-    llm = llm_for("intake", load_model_config(ROOT / "config" / "models.toml"))
+    config = load_model_config(ROOT / "config" / "models.toml")
+    require_api_key(os.environ, config)
+    # Intake's tier in config/models.toml: Sonnet 5.5 with thinking off, Opus 5.5 as fallback,
+    # gpt-6.2-sol as last resort.
+    llm = llm_for("intake", config)
     for case_id in case_ids:
         application = load_application(APPLICATIONS / f"{case_id}.json")
         started = time.monotonic()

@@ -4,10 +4,11 @@ Failure drill (risk scoring on one case times out; the rest runs normally):
     python -m underwriting CASE-C --simulate-timeout CASE-C                  # fallback recovers
     python -m underwriting CASE-C --simulate-timeout CASE-C --fallback-down  # case escalates
 
-Calls the paid Anthropic API. Needs ANTHROPIC_API_KEY in .env. For each case it writes the
-ledger to runs/<case>.jsonl and the trace to traces/<case>.jsonl (both git-ignored), replacing
-any earlier run of that case, and prints one line. An escalated case is a designed outcome,
-not a crash, so the exit code stays 0.
+Calls the paid Anthropic API, and OpenAI only as the last resort. Needs the keys that
+config/models.toml [providers] names (ANTHROPIC_API_KEY, OPENAI_API_KEY) in .env. For each
+case it writes the ledger to runs/<case>.jsonl and the trace to traces/<case>.jsonl (both
+git-ignored), replacing any earlier run of that case, and prints one line. An escalated case
+is a designed outcome, not a crash, so the exit code stays 0.
 """
 
 import argparse
@@ -65,8 +66,8 @@ def summary(result):
 def main(argv=None):
     args = parse_args(argv)
     load_dotenv(ROOT / ".env")
-    require_api_key(os.environ)
     config = load_model_config(ROOT / "config" / "models.toml")
+    require_api_key(os.environ, config)
     rulebook = load_rulebook(ROOT / "config" / "rulebook.toml")
     lookups = Lookups.from_dir(ROOT / "data" / "lookups")
     as_of = date.today()

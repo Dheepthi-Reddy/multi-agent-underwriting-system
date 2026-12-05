@@ -54,15 +54,23 @@ class FakeAnthropicClient:
         return self.outcome
 
 
+# max_tokens and effort have no default in code: llm_for passes them from config/models.toml.
+SETTINGS = {"max_tokens": 1024, "effort": "low"}
+
+
+def _llm(client, **options):
+    return AnthropicLLM(MODEL, client=client, **{**SETTINGS, **options})
+
+
 def _sent(**options):
     """Call the adapter once and return the request it sent."""
     client = FakeAnthropicClient()
-    AnthropicLLM(MODEL, client=client, **options)("the system prompt", "the user prompt")
+    _llm(client, **options)("the system prompt", "the user prompt")
     return client.requests[0]
 
 
 def _call(outcome):
-    return AnthropicLLM(MODEL, client=FakeAnthropicClient(outcome))("system", "prompt")
+    return _llm(FakeAnthropicClient(outcome))("system", "prompt")
 
 
 # SDK exceptions and the error each must become. Transient ones are retried by ResilientLLM.
@@ -150,7 +158,16 @@ def test_anthropic_llm_reports_the_model_that_answered():
 
 def test_anthropic_llm_exposes_its_model():
     # ResilientLLM names attempts by it: "3 on claude-sonnet-5-5, 1 on claude-opus-5-5".
-    assert AnthropicLLM(MODEL, client=FakeAnthropicClient()).model == MODEL
+    assert _llm(FakeAnthropicClient()).model == MODEL
+
+
+@pytest.mark.parametrize("missing", ["max_tokens", "effort"])
+def test_anthropic_llm_has_no_default_for_config_settings(missing):
+    settings = dict(SETTINGS)
+    del settings[missing]
+
+    with pytest.raises(TypeError, match=missing):
+        AnthropicLLM(MODEL, client=FakeAnthropicClient(), **settings)
 
 
 def test_anthropic_llm_reply_cut_off_at_max_tokens_raises_invalid_llm_output():
@@ -187,12 +204,21 @@ def test_anthropic_llm_keeps_the_sdk_error_as_cause():
 
 def test_anthropic_client_turns_off_sdk_retries(monkeypatch):
     # ResilientLLM owns retries. SDK retries would multiply its attempts and hide the backoff.
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-used")
+    monkeypatch.setenv("TEST_CLAUDE_KEY", "test-key-not-used")
 
-    assert anthropic_client(timeout=30.0).max_retries == 0
+    assert anthropic_client(timeout=30.0, api_key_env="TEST_CLAUDE_KEY").max_retries == 0
 
 
 def test_anthropic_client_sets_the_timeout(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-used")
+    monkeypatch.setenv("TEST_CLAUDE_KEY", "test-key-not-used")
 
-    assert anthropic_client(timeout=30.0).timeout == 30.0
+    assert anthropic_client(timeout=30.0, api_key_env="TEST_CLAUDE_KEY").timeout == 30.0
+
+
+def test_anthropic_client_reads_the_key_from_the_configured_variable(monkeypatch):
+    # The variable's name is in config/models.toml; the key itself only ever in .env.
+    monkeypatch.setenv("TEST_CLAUDE_KEY", "test-key-not-used")
+
+    assert anthropic_client(timeout=30.0, api_key_env="TEST_CLAUDE_KEY").api_key == (
+        "test-key-not-used"
+    )

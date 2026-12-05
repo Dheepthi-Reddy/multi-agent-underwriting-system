@@ -29,6 +29,7 @@ def _fallback(fail_times=0):
 
 def _resilient(primary, fallback, delays=None, **options):
     sleep = delays.append if delays is not None else (lambda seconds: None)
+    options.setdefault("attempts", 3)
     return ResilientLLM(primary=primary, fallback=fallback, base_delay=0.5, sleep=sleep, **options)
 
 
@@ -177,6 +178,95 @@ def test_resilient_llm_all_attempts_failed_message_counts_per_model():
     assert str(_all_attempts_failed()) == (
         "failed after 4 attempts (3 on fake-primary, 1 on fake-fallback)"
     )
+
+
+# ---------- last resort: another vendor, after both models fail ----------
+
+NO_LAST_RESORT = "last resort must not be called"
+
+
+def _last_resort(fail_times=0):
+    return FlakyLLM(fail_times=fail_times, error=LLMTimeout, then="{}", model="fake-other-vendor")
+
+
+def _every_attempt_with_last_resort_failed():
+    llm = _resilient(_primary(ALWAYS), _fallback(ALWAYS), last_resort=_last_resort(ALWAYS))
+    with pytest.raises(AllAttemptsFailed) as raised:
+        llm("system", "prompt")
+    return raised.value
+
+
+def test_resilient_llm_fallback_failed_returns_last_resort_response():
+    llm = _resilient(_primary(ALWAYS), _fallback(ALWAYS), last_resort=_last_resort())
+
+    assert llm("system", "prompt").model == "fake-other-vendor"
+
+
+def test_resilient_llm_last_resort_response_is_marked_fallback():
+    llm = _resilient(_primary(ALWAYS), _fallback(ALWAYS), last_resort=_last_resort())
+
+    assert llm("system", "prompt").fallback_used is True
+
+
+def test_resilient_llm_last_resort_is_tried_once():
+    last_resort = _last_resort(ALWAYS)
+
+    with pytest.raises(AllAttemptsFailed):
+        _resilient(_primary(ALWAYS), _fallback(ALWAYS), last_resort=last_resort)("s", "p")
+
+    assert last_resort.calls == 1
+
+
+def test_resilient_llm_fallback_answered_does_not_call_last_resort():
+    llm = _resilient(_primary(ALWAYS), _fallback(), last_resort=exploding_llm(NO_LAST_RESORT))
+
+    assert llm("system", "prompt").model == "fake-fallback"
+
+
+def test_resilient_llm_primary_answered_does_not_call_last_resort():
+    llm = _resilient(
+        _primary(0), exploding_llm(NO_FALLBACK), last_resort=exploding_llm(NO_LAST_RESORT)
+    )
+
+    assert llm("system", "prompt").model == "fake-primary"
+
+
+def test_resilient_llm_does_not_sleep_before_last_resort():
+    # Another vendor: nothing to wait out, like the fallback.
+    delays = []
+    llm = _resilient(_primary(ALWAYS), _fallback(ALWAYS), delays, last_resort=_last_resort())
+
+    llm("system", "prompt")
+
+    assert delays == [0.5, 1.0]
+
+
+def test_resilient_llm_all_attempts_failed_with_last_resort_lists_five_attempts():
+    assert len(_every_attempt_with_last_resort_failed().attempts) == 5
+
+
+def test_resilient_llm_all_attempts_failed_message_names_the_last_resort():
+    assert str(_every_attempt_with_last_resort_failed()) == (
+        "failed after 5 attempts (3 on fake-primary, 1 on fake-fallback, 1 on fake-other-vendor)"
+    )
+
+
+def test_resilient_llm_without_last_resort_fails_after_the_fallback():
+    # No last resort configured: the same four attempts as before.
+    assert len(_all_attempts_failed().attempts) == 4
+
+
+# ---------- settings come from config/models.toml ----------
+
+
+@pytest.mark.parametrize("missing", ["attempts", "base_delay"])
+def test_resilient_llm_has_no_default_for_retry_settings(missing):
+    # Attempts and backoff are set in config/models.toml [retry]; no second copy in code.
+    settings = {"attempts": 3, "base_delay": 0.5}
+    del settings[missing]
+
+    with pytest.raises(TypeError, match=missing):
+        ResilientLLM(primary=_primary(0), fallback=_fallback(), **settings)
 
 
 # ---------- request rejected: our configuration is wrong ----------
