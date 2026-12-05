@@ -29,6 +29,7 @@ def _fallback(fail_times=0):
 
 def _resilient(primary, fallback, delays=None, **options):
     sleep = delays.append if delays is not None else (lambda seconds: None)
+    options.setdefault("attempts", 3)
     return ResilientLLM(primary=primary, fallback=fallback, base_delay=0.5, sleep=sleep, **options)
 
 
@@ -253,6 +254,19 @@ def test_resilient_llm_all_attempts_failed_message_names_the_last_resort():
 def test_resilient_llm_without_last_resort_fails_after_the_fallback():
     # No last resort configured: the same four attempts as before.
     assert len(_all_attempts_failed().attempts) == 4
+
+
+# ---------- settings come from config/models.toml ----------
+
+
+@pytest.mark.parametrize("missing", ["attempts", "base_delay"])
+def test_resilient_llm_has_no_default_for_retry_settings(missing):
+    # Attempts and backoff are set in config/models.toml [retry]; no second copy in code.
+    settings = {"attempts": 3, "base_delay": 0.5}
+    del settings[missing]
+
+    with pytest.raises(TypeError, match=missing):
+        ResilientLLM(primary=_primary(0), fallback=_fallback(), **settings)
 
 
 # ---------- request rejected: our configuration is wrong ----------

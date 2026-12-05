@@ -42,6 +42,8 @@ def _risk_llm(mode, tracer):
     return ResilientLLM(
         primary=wrap(_model("primary-model"), fallback=False),
         fallback=wrap(_model("fallback-model"), fallback=True),
+        attempts=3,
+        base_delay=0.5,
         sleep=lambda seconds: None,
     )
 

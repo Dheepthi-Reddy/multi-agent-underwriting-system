@@ -18,6 +18,7 @@ from tests.builders import (
     a_model_config_with_last_resort,
     a_model_config_without,
 )
+from underwriting.gatekeeper import MAX_RUNS
 from underwriting.llm.openai_adapter import OpenAILLM
 from underwriting.model_config import (
     MissingAPIKey,
@@ -58,8 +59,27 @@ INVALID_CONFIGS = [
     {"id": "zero-max-tokens", "config": a_model_config_with("models.fake-opus.max_tokens", 0)},
     {"id": "no-checked-on", "config": a_model_config_without("pricing.checked_on")},
     {"id": "checked-on-not-a-date", "config": a_model_config_with("pricing.checked_on", "lately")},
-    {"id": "no-source", "config": a_model_config_without("pricing.source")},
-    {"id": "source-not-a-url", "config": a_model_config_with("pricing.source", "the docs")},
+    {"id": "no-source", "config": a_model_config_without("providers.anthropic.pricing_source")},
+    {
+        "id": "source-not-a-url",
+        "config": a_model_config_with("providers.anthropic.pricing_source", "the docs"),
+    },
+    {"id": "no-api-key-env", "config": a_model_config_without("providers.anthropic.api_key_env")},
+    {
+        "id": "blank-api-key-env",
+        "config": a_model_config_with("providers.anthropic.api_key_env", " "),
+    },
+    {"id": "unknown-provider-section", "config": a_model_config_with("providers.acme", {})},
+    {
+        # fake-opus says openai, but no openai provider is configured: no key, no source.
+        "id": "model-provider-not-configured",
+        "config": a_model_config_with("models.fake-opus.provider", "openai"),
+    },
+    {"id": "no-retry", "config": a_model_config_without("retry")},
+    {"id": "zero-attempts", "config": a_model_config_with("retry.primary_attempts", 0)},
+    {"id": "zero-backoff", "config": a_model_config_with("retry.backoff_base_s", 0)},
+    {"id": "zero-runs-per-step", "config": a_model_config_with("retry.runs_per_step", 0)},
+    {"id": "unknown-retry-field", "config": a_model_config_with("retry.jitter", True)},
     {"id": "batch-discount-over-1", "config": a_model_config_with("pricing.batch_discount", 1.5)},
     {
         "id": "last-resort-unpriced",
@@ -98,13 +118,16 @@ REPO_LAST_RESORT = "gpt-6.2-sol"
 
 
 class _ClientFactory:
-    """Stands in for anthropic_client: records each timeout and returns a fresh marker object."""
+    """Stands in for anthropic_client / openai_client: records each call's timeout and key
+    variable, and returns a fresh marker object."""
 
     def __init__(self):
         self.timeouts = []
+        self.key_envs = []
 
-    def __call__(self, *, timeout):
+    def __call__(self, *, timeout, api_key_env):
         self.timeouts.append(timeout)
+        self.key_envs.append(api_key_env)
         return object()
 
 
@@ -225,11 +248,11 @@ def test_llm_for_wraps_primary_and_fallback_separately():
 # ---------- llm_for: the last resort, on another vendor ----------
 
 
-def test_parse_model_config_openai_model_needs_an_openai_pricing_source():
+def test_parse_model_config_openai_model_needs_the_openai_provider():
     config = a_model_config_with_last_resort()
-    del config["pricing"]["openai_source"]
+    del config["providers"]["openai"]
 
-    with pytest.raises(ValidationError, match="openai_source"):
+    with pytest.raises(ValidationError, match="openai"):
         parse_model_config(config)
 
 
@@ -287,6 +310,34 @@ def test_llm_for_wraps_the_last_resort_as_a_fallback():
     assert llm.last_resort == ("fake-gpt", True)
 
 
+def test_llm_for_gives_the_anthropic_client_its_key_variable():
+    factory = _ClientFactory()
+
+    llm_for("intake", parse_model_config(a_model_config()), make_client=factory)
+
+    assert factory.key_envs == ["ANTHROPIC_API_KEY"]
+
+
+def test_llm_for_gives_the_openai_client_its_key_variable():
+    factory = _ClientFactory()
+
+    _llm_with_last_resort("intake", openai_factory=factory)
+
+    assert factory.key_envs == ["OPENAI_API_KEY"]
+
+
+def test_llm_for_takes_primary_attempts_from_config():
+    config = parse_model_config(a_model_config_with("retry.primary_attempts", 5))
+
+    assert llm_for("intake", config, make_client=_ClientFactory()).attempts == 5
+
+
+def test_llm_for_takes_backoff_from_config():
+    config = parse_model_config(a_model_config_with("retry.backoff_base_s", 2.0))
+
+    assert llm_for("intake", config, make_client=_ClientFactory()).base_delay == 2.0
+
+
 def test_llm_for_unknown_agent_raises_key_error():
     with pytest.raises(KeyError, match="underwriter"):
         _llm("underwriter")
@@ -295,19 +346,30 @@ def test_llm_for_unknown_agent_raises_key_error():
 # ---------- require_api_key: checked before the first paid call ----------
 
 
+ANTHROPIC_ONLY = parse_model_config(a_model_config())
+
+
 @pytest.mark.parametrize("environ", [{}, {"ANTHROPIC_API_KEY": ""}, {"ANTHROPIC_API_KEY": "  "}])
 def test_require_api_key_without_a_key_raises(environ):
     with pytest.raises(MissingAPIKey):
-        require_api_key(environ)
+        require_api_key(environ, ANTHROPIC_ONLY)
 
 
 def test_require_api_key_error_says_where_to_put_the_key():
     with pytest.raises(MissingAPIKey, match=r"ANTHROPIC_API_KEY.*\.env"):
-        require_api_key({})
+        require_api_key({}, ANTHROPIC_ONLY)
 
 
 def test_require_api_key_with_a_key_returns_none():
-    assert require_api_key({"ANTHROPIC_API_KEY": "sk-ant-test"}) is None
+    assert require_api_key({"ANTHROPIC_API_KEY": "sk-ant-test"}, ANTHROPIC_ONLY) is None
+
+
+def test_require_api_key_reads_the_variable_named_in_config():
+    config = parse_model_config(
+        a_model_config_with("providers.anthropic.api_key_env", "TEAM_CLAUDE_KEY")
+    )
+
+    assert require_api_key({"TEAM_CLAUDE_KEY": "sk-ant-test"}, config) is None
 
 
 @pytest.mark.parametrize("value", [None, "", "  "], ids=["missing", "empty", "blank"])
@@ -394,11 +456,34 @@ def test_repo_config_prices_match_the_pricing_page():
 
 
 def test_repo_config_names_the_pricing_page_as_source():
-    assert str(load_model_config(REPO_CONFIG).pricing.source) == PRICING_PAGE
+    source = load_model_config(REPO_CONFIG).providers["anthropic"].pricing_source
+
+    assert str(source) == PRICING_PAGE
 
 
 def test_repo_config_names_the_openai_pricing_page_as_source():
-    assert str(load_model_config(REPO_CONFIG).pricing.openai_source) == OPENAI_PRICING_PAGE
+    source = load_model_config(REPO_CONFIG).providers["openai"].pricing_source
+
+    assert str(source) == OPENAI_PRICING_PAGE
+
+
+@pytest.mark.parametrize(
+    ("provider", "variable"),
+    [("anthropic", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY")],
+)
+def test_repo_config_key_variables(provider, variable):
+    assert load_model_config(REPO_CONFIG).providers[provider].api_key_env == variable
+
+
+def test_repo_config_retry_settings():
+    # 3 attempts on the primary with 0.5 s, 1 s backoff; a step runs at most twice.
+    retry = load_model_config(REPO_CONFIG).retry
+
+    assert (retry.primary_attempts, retry.backoff_base_s, retry.runs_per_step) == (3, 0.5, 2)
+
+
+def test_gatekeeper_runs_per_step_comes_from_config():
+    assert MAX_RUNS == load_model_config(REPO_CONFIG).retry.runs_per_step
 
 
 def test_repo_config_batch_discount_is_half():
