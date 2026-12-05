@@ -44,7 +44,8 @@ def cost_totals(summaries, *, batch_discount):
 
 
 def trace_table(spans):
-    """One row per agent, in the order they ran."""
+    """One row per step, in order: what it received and produced, and for a skipped step why.
+    Traces written before steps recorded input and output read with None there."""
     rows = []
     for agent in (span for span in spans if span["kind"] == "agent"):
         attempts = [
@@ -57,11 +58,17 @@ def trace_table(spans):
                 "agent": agent["agent"],
                 "status": agent["status"],
                 "attempts": agent["attempts"],
-                "models": _models(attempts),
+                "models": (
+                    f"skipped: {agent.get('reason')}"
+                    if agent["status"] == "skipped"
+                    else _models(attempts)
+                ),
                 "duration_ms": agent["duration_ms"],
                 "input_tokens": agent["input_tokens"],
                 "output_tokens": agent["output_tokens"],
                 "cost_usd": agent["cost_usd"],
+                "input": agent.get("input"),
+                "output": agent.get("output"),
             }
         )
     return rows

@@ -7,6 +7,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import BaseModel
 
 from underwriting.llm import AllAttemptsFailed, LLMTimeout
 from underwriting.llm.fake import FlakyLLM, stub_llm
@@ -314,3 +315,105 @@ def test_tracer_file_masks_license_number(tmp_path):
     _one_call(tracer=_tracer(path=path))
 
     assert "D1234567" not in path.read_text()
+
+
+# ---------- each step: what the agent received and what it produced ----------
+# A step decided by code alone (a knock-out deny, a score with no factor) makes no model call,
+# so it has no attempt span: its roll-up is the only place its input and output can show.
+
+
+class _Proposal(BaseModel):
+    decision: str
+    vin: str
+
+
+def _step(received=None, produced=None, tracer=None):
+    """One 'recommendation' block that records what is given. Returns its roll-up span."""
+    tracer = tracer or _tracer()
+    with tracer.agent("recommendation") as step:
+        if received is not None:
+            step.received(received)
+        if produced is not None:
+            step.produced(produced)
+    return tracer.agent_spans[-1]
+
+
+def test_tracer_roll_up_records_what_the_agent_received():
+    assert _step(received="the case").input == "the case"
+
+
+def test_tracer_roll_up_records_what_the_agent_produced():
+    assert _step(produced="the decision").output == "the decision"
+
+
+def test_tracer_roll_up_masks_what_the_agent_received():
+    span = _step(received=PROMPT)
+
+    assert ("Sam Lee" in span.input, "Sam****" in span.input) == (False, True)
+
+
+def test_tracer_roll_up_masks_what_the_agent_produced():
+    assert "4T1B11HK5MU000001" not in _step(produced=REPLY).output
+
+
+def test_tracer_roll_up_writes_a_model_as_json():
+    span = _step(produced=_Proposal(decision="deny", vin="4T1B11HK5MU000001"))
+
+    assert json.loads(span.output) == {"decision": "deny", "vin": "4T1" + "*" * 14}
+
+
+def test_tracer_roll_up_writes_a_dict_as_json():
+    assert json.loads(_step(received={"driver_age": 27}).input) == {"driver_age": 27}
+
+
+def test_tracer_roll_up_without_input_or_output_records_none():
+    span = _step()
+
+    assert (span.input, span.output) == (None, None)
+
+
+def test_tracer_file_holds_what_the_agent_received(tmp_path):
+    path = tmp_path / "CASE-T.jsonl"
+
+    _step(received="the case", tracer=_tracer(path=path))
+
+    assert json.loads(path.read_text().splitlines()[-1])["input"] == "the case"
+
+
+# ---------- a step that did not run is still in the trace ----------
+
+
+def _skipped(tracer=None):
+    tracer = tracer or _tracer()
+    tracer.skip("risk_scoring", reason="knock-out KO-2: the case is denied without a score")
+    return tracer.agent_spans[-1]
+
+
+def test_tracer_skip_records_the_step():
+    assert _skipped().agent == "risk_scoring"
+
+
+def test_tracer_skip_status_is_skipped():
+    assert _skipped().status == "skipped"
+
+
+def test_tracer_skip_records_the_reason():
+    assert _skipped().reason == "knock-out KO-2: the case is denied without a score"
+
+
+def test_tracer_skip_costs_nothing():
+    span = _skipped()
+
+    assert (span.attempts, span.input_tokens, span.output_tokens, span.cost_usd) == (0, 0, 0, 0.0)
+
+
+def test_tracer_skip_takes_no_time():
+    assert _skipped().duration_ms == 0.0
+
+
+def test_tracer_skip_is_written_to_the_file(tmp_path):
+    path = tmp_path / "CASE-T.jsonl"
+
+    _skipped(tracer=_tracer(path=path))
+
+    assert json.loads(path.read_text().splitlines()[-1])["status"] == "skipped"

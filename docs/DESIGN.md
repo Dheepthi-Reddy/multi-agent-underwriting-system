@@ -135,9 +135,10 @@ Cost per case, real-time against batch, and the conclusion are in [COST_LATENCY.
 ## 7. Tracing and audit
 
 - **Ledger** (`runs/`): what the case knows and decided. **Trace** (`traces/`): how the system behaved. Both are git-ignored.
-- **One span per LLM attempt** (`case_id, agent, attempt, model, fallback_used, started_at, duration_ms, input, output, input_tokens, output_tokens, cost_usd, status, error_type, error`), **plus one roll-up span per agent** (total duration, tokens and cost). The clock is injected.
+- **One span per LLM attempt** (`case_id, agent, attempt, model, fallback_used, started_at, duration_ms, input, output, input_tokens, output_tokens, cost_usd, status, error_type, error`), **plus one roll-up span per step** (total duration, tokens and cost, **what the step received and what it produced**). The clock is injected.
+- **Every step is in the trace, also when no model was called:** a step decided by code alone (case A's score 0, case B's KO-2 deny) shows its input and output; a step that did not run is a `skipped` row with its reason (`knock-out KO-2: denied without a risk score`, or `case escalated at risk_scoring`); an escalated step's output is `ESCALATED_TO_HUMAN: <reason>`.
 - **Input is logged with masked identifiers:** name, DOB, licence number, VIN and address are partly masked (`D12*****`), so the trace shows what each agent received without exposing identity.
-- `scripts/show_trace.py <case_id>` prints a legible table per case (agent, status, ms, tokens, cost). `scripts/cost_report.py` aggregates cost and latency across cases, real time against batch (results and conclusion in COST_LATENCY.md).
+- `scripts/show_trace.py <case_id>` prints a legible table per case (agent, status, ms, tokens, cost, model or skip reason); `--full` adds what each step received and produced, as indented JSON, and every model attempt. `scripts/cost_report.py` aggregates cost and latency across cases, real time against batch (results and conclusion in COST_LATENCY.md).
 
 ## 8. Cost and latency
 

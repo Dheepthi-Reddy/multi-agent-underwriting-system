@@ -27,8 +27,9 @@ def _attempt(agent, model, status="ok", fallback=False, tokens=(500, 100), cost=
     }
 
 
-def _agent(agent, cost=0.002, ms=1600.0, attempts=1, status="ok", tokens=(500, 100)):
+def _agent(agent, cost=0.002, ms=1600.0, attempts=1, status="ok", tokens=(500, 100), **extra):
     return {
+        **extra,
         "kind": "agent",
         "case_id": "CASE-T",
         "agent": agent,
@@ -140,3 +141,33 @@ def test_trace_table_agent_with_no_call_says_so():
     spans = [_agent("risk_scoring", cost=0.0, ms=0.2, attempts=0, tokens=(0, 0))]
 
     assert trace_table(spans)[0]["models"] == "no model call"
+
+
+def test_trace_table_skipped_step_gives_the_reason():
+    spans = [
+        _agent(
+            "risk_scoring",
+            cost=0.0,
+            ms=0.0,
+            attempts=0,
+            status="skipped",
+            tokens=(0, 0),
+            reason="knock-out KO-2",
+        )
+    ]
+
+    assert trace_table(spans)[0]["models"] == "skipped: knock-out KO-2"
+
+
+def test_trace_table_row_carries_what_the_step_received_and_produced():
+    spans = [_agent("recommendation", input='{"facts": {}}', output='{"decision": "deny"}')]
+    row = trace_table(spans)[0]
+
+    assert (row["input"], row["output"]) == ('{"facts": {}}', '{"decision": "deny"}')
+
+
+def test_trace_table_row_of_an_older_trace_has_no_input_or_output():
+    # Traces written before steps recorded them still read.
+    row = trace_table([_agent("intake")])[0]
+
+    assert (row["input"], row["output"]) == (None, None)
