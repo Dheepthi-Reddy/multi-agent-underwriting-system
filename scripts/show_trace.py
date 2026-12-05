@@ -2,9 +2,11 @@
 
     python scripts/show_trace.py              # CASE-A, CASE-B and CASE-C
     python scripts/show_trace.py CASE-C       # one case
-    python scripts/show_trace.py CASE-C --full    # also each attempt's (masked) input and output
+    python scripts/show_trace.py CASE-C --full    # also what each step received and produced,
+                                                  # and each model attempt (all masked)
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,6 +17,14 @@ CASES = ["CASE-A", "CASE-B", "CASE-C"]
 HEADER = (
     f"{'agent':<15}{'status':<8}{'tries':>5}  {'ms':>8}{'in':>7}{'out':>6}{'cost $':>10}  model"
 )
+
+
+def _pretty(text):
+    """JSON indented, so a step's input and output read in a screenshot; other text as it is."""
+    try:
+        return json.dumps(json.loads(text), indent=2)
+    except (TypeError, ValueError):
+        return text
 
 
 def _cost(value):
@@ -41,10 +51,16 @@ def show(case_id, full=False):
         f"{total['input_tokens']:>7}{total['output_tokens']:>6}{_cost(total['cost_usd']):>10}\n"
     )
     if full:
-        for span in (span for span in spans if span["kind"] == "attempt"):
-            where = f"{span['agent']} attempt {span['attempt']}"
-            print(f"--- {where} ({span['model']}, {span['status']})")
-            print(f"input:\n{span['input']}\noutput:\n{span['output'] or span.get('error')}\n")
+        for row in trace_table(spans):
+            print(f"=== {row['agent']} ({row['status']}): {row['models']}")
+            if row["status"] == "skipped":
+                print()
+                continue
+            print(f"received:\n{_pretty(row['input'])}\nproduced:\n{_pretty(row['output'])}\n")
+            attempts = [s for s in spans if s["kind"] == "attempt" and s["agent"] == row["agent"]]
+            for span in attempts:
+                print(f"--- attempt {span['attempt']} ({span['model']}, {span['status']})")
+                print(f"input:\n{span['input']}\noutput:\n{span['output'] or span.get('error')}\n")
 
 
 if __name__ == "__main__":

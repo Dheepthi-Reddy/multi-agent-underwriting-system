@@ -75,4 +75,10 @@ def test_show_trace_full_prints_what_each_step_received_and_produced(tmp_path, c
     _script("show_trace", _root_with_trace(tmp_path)).show("CASE-T", full=True)
 
     out = capsys.readouterr().out
-    assert ("the application, masked" in out, '{"facts": {}}' in out) == (True, True)
+    assert ("the application, masked" in out, '"facts": {}' in out) == (True, True)
+
+
+def test_show_trace_full_indents_json_so_it_reads_in_a_screenshot(tmp_path, capsys):
+    _script("show_trace", _root_with_trace(tmp_path)).show("CASE-T", full=True)
+
+    assert '{\n  "facts": {}\n}' in capsys.readouterr().out

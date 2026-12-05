@@ -4,6 +4,9 @@ A fixed prompt chain. Each step goes through the gatekeeper, inside a tracer age
 its view is built from the ledger when the step starts. A step that escalates stops the case.
 Knock-outs need only enrichment's facts, so they are checked before risk scoring: a case that
 will be denied anyway is not scored, and pays for no risk call.
+
+The trace shows every step: what each received and produced (also when code decided without a
+model call), and for a step that did not run, why (a knock-out, or an earlier escalation).
 """
 
 from dataclasses import dataclass, field
@@ -35,36 +38,56 @@ def run_case(case_id, application, *, llms, lookups, rulebook, as_of, tracer, le
     def record():
         return CaseRecord.from_entries(ledger.entries)
 
+    # Each step builds its input from the ledger when it starts, and shows it to the trace.
     steps = {
-        "intake": lambda feedback: intake_agent(
-            application, llm=llms["intake"], feedback=feedback
+        "intake": lambda feedback, trace: intake_agent(
+            _shown(trace, application), llm=llms["intake"], feedback=feedback
         ),
-        "enrichment": lambda feedback: enrichment_agent(
-            enrichment_view(record(), lookups, as_of=as_of),
+        "enrichment": lambda feedback, trace: enrichment_agent(
+            _shown(trace, enrichment_view(record(), lookups, as_of=as_of)),
             llm=llms["enrichment"],
             feedback=feedback,
         ),
-        "risk_scoring": lambda feedback: risk_scoring_agent(
-            risk_view(record(), as_of=as_of),
+        "risk_scoring": lambda feedback, trace: risk_scoring_agent(
+            _shown(trace, risk_view(record(), as_of=as_of)),
             llm=llms["risk_scoring"],
             rulebook=rulebook,
             feedback=feedback,
         ),
-        "recommendation": lambda feedback: recommendation_agent(
-            recommendation_view(record(), as_of=as_of),
+        "recommendation": lambda feedback, trace: recommendation_agent(
+            _shown(trace, recommendation_view(record(), as_of=as_of)),
             llm=llms["recommendation"],
             rulebook=rulebook,
             feedback=feedback,
         ),
     }
-    for step, run in steps.items():
-        if step == "risk_scoring" and knockouts(recommendation_view(record(), as_of=as_of)):
-            continue
-        with tracer.agent(step):
-            accepted = submit(ledger, step, lambda *, feedback, run=run: run(feedback))
+    names = list(steps)
+    for index, (step, run) in enumerate(steps.items()):
+        if step == "risk_scoring":
+            hits = knockouts(recommendation_view(record(), as_of=as_of))
+            if hits:
+                fired = ", ".join(hit.id for hit in hits)
+                tracer.skip(step, reason=f"knock-out {fired}: denied without a risk score")
+                continue
+        with tracer.agent(step) as trace:
+            accepted = submit(
+                ledger, step, lambda *, feedback, run=run, trace=trace: run(feedback, trace)
+            )
+            if accepted is None:
+                trace.escalated(record().escalation_reason)
+            else:
+                trace.produced(accepted)
         if accepted is None:
+            for later in names[index + 1 :]:
+                tracer.skip(later, reason=f"case escalated at {step}")
             break
     return _result(case_id, record())
+
+
+def _shown(trace, value):
+    """Record what a step receives, then hand it on unchanged."""
+    trace.received(value)
+    return value
 
 
 def _result(case_id, record):
