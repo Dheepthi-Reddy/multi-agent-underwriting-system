@@ -12,7 +12,13 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from tests.builders import a_model_config, a_model_config_with, a_model_config_without
+from tests.builders import (
+    a_model_config,
+    a_model_config_with,
+    a_model_config_with_last_resort,
+    a_model_config_without,
+)
+from underwriting.llm.openai_adapter import OpenAILLM
 from underwriting.model_config import (
     MissingAPIKey,
     llm_for,
@@ -24,6 +30,7 @@ from underwriting.model_config import (
 
 REPO_CONFIG = Path(__file__).resolve().parents[1] / "config" / "models.toml"
 PRICING_PAGE = "https://platform.claude.com/docs/en/about-claude/pricing"
+OPENAI_PRICING_PAGE = "https://developers.openai.com/api/docs/pricing"
 
 INVALID_CONFIGS = [
     {"id": "agent-on-unknown-tier", "config": a_model_config_with("agents.intake", "medium")},
@@ -54,6 +61,27 @@ INVALID_CONFIGS = [
     {"id": "no-source", "config": a_model_config_without("pricing.source")},
     {"id": "source-not-a-url", "config": a_model_config_with("pricing.source", "the docs")},
     {"id": "batch-discount-over-1", "config": a_model_config_with("pricing.batch_discount", 1.5)},
+    {
+        "id": "last-resort-unpriced",
+        "config": a_model_config_with_last_resort("tiers.fast.last_resort", "nope"),
+    },
+    {
+        "id": "last-resort-is-primary",
+        "config": a_model_config_with_last_resort("tiers.fast.last_resort", "fake-sonnet"),
+    },
+    {
+        "id": "last-resort-is-fallback",
+        "config": a_model_config_with_last_resort("tiers.fast.last_resort", "fake-opus"),
+    },
+    {
+        "id": "unknown-provider",
+        "config": a_model_config_with_last_resort("models.fake-gpt.provider", "acme"),
+    },
+    {
+        # "between_tools" is an Anthropic setting; OpenAI has no such parameter.
+        "id": "thinking-on-openai-model",
+        "config": a_model_config_with_last_resort("models.fake-gpt.thinking", "between_tools"),
+    },
 ]
 
 # The models each agent calls in the real config. Cheap and quick for reading forms and
@@ -64,6 +92,9 @@ REPO_TIERS = [
     {"agent": "risk_scoring", "primary": "claude-opus-5-5", "fallback": "claude-sonnet-5-5"},
     {"agent": "recommendation", "primary": "claude-opus-5-5", "fallback": "claude-sonnet-5-5"},
 ]
+# Every agent's last resort, after both Claude models: another vendor, so an Anthropic-wide
+# outage still ends in a decision rather than an escalation.
+REPO_LAST_RESORT = "gpt-6.2-sol"
 
 
 class _ClientFactory:
@@ -79,6 +110,16 @@ class _ClientFactory:
 
 def _llm(agent):
     return llm_for(agent, parse_model_config(a_model_config()), make_client=_ClientFactory())
+
+
+def _llm_with_last_resort(agent, openai_factory=None, **options):
+    return llm_for(
+        agent,
+        parse_model_config(a_model_config_with_last_resort()),
+        make_client=_ClientFactory(),
+        make_openai_client=openai_factory or _ClientFactory(),
+        **options,
+    )
 
 
 # ---------- parse_model_config ----------
@@ -181,6 +222,71 @@ def test_llm_for_wraps_primary_and_fallback_separately():
     assert (llm.primary, llm.fallback) == (("fake-sonnet", False), ("fake-opus", True))
 
 
+# ---------- llm_for: the last resort, on another vendor ----------
+
+
+def test_parse_model_config_openai_model_needs_an_openai_pricing_source():
+    config = a_model_config_with_last_resort()
+    del config["pricing"]["openai_source"]
+
+    with pytest.raises(ValidationError, match="openai_source"):
+        parse_model_config(config)
+
+
+def test_parse_model_config_model_provider_defaults_to_anthropic():
+    assert parse_model_config(a_model_config()).models["fake-opus"].provider == "anthropic"
+
+
+def test_llm_for_last_resort_is_an_openai_llm():
+    assert isinstance(_llm_with_last_resort("intake").last_resort, OpenAILLM)
+
+
+def test_llm_for_last_resort_is_the_tier_last_resort():
+    assert _llm_with_last_resort("intake").last_resort.model == "fake-gpt"
+
+
+def test_llm_for_last_resort_uses_the_tier_effort():
+    assert _llm_with_last_resort("risk_scoring").last_resort.effort == "medium"
+
+
+def test_llm_for_last_resort_uses_the_model_max_tokens():
+    assert _llm_with_last_resort("intake").last_resort.max_tokens == 8192
+
+
+@pytest.mark.parametrize(("agent", "timeout"), [("intake", 30), ("risk_scoring", 60)])
+def test_llm_for_builds_the_openai_client_with_the_tier_timeout(agent, timeout):
+    factory = _ClientFactory()
+
+    _llm_with_last_resort(agent, openai_factory=factory)
+
+    assert factory.timeouts == [timeout]
+
+
+def test_llm_for_without_last_resort_has_none():
+    assert _llm("intake").last_resort is None
+
+
+def test_llm_for_without_last_resort_builds_no_openai_client():
+    # No OpenAI model configured: no OpenAI client, so no OPENAI_API_KEY is needed.
+    factory = _ClientFactory()
+
+    llm_for(
+        "intake",
+        parse_model_config(a_model_config()),
+        make_client=_ClientFactory(),
+        make_openai_client=factory,
+    )
+
+    assert factory.timeouts == []
+
+
+def test_llm_for_wraps_the_last_resort_as_a_fallback():
+    # The tracer marks it as a fallback; the drill's "all" mode times it out too.
+    llm = _llm_with_last_resort("intake", wrap=lambda client, *, fallback: (client.model, fallback))
+
+    assert llm.last_resort == ("fake-gpt", True)
+
+
 def test_llm_for_unknown_agent_raises_key_error():
     with pytest.raises(KeyError, match="underwriter"):
         _llm("underwriter")
@@ -204,6 +310,44 @@ def test_require_api_key_with_a_key_returns_none():
     assert require_api_key({"ANTHROPIC_API_KEY": "sk-ant-test"}) is None
 
 
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["missing", "empty", "blank"])
+def test_require_api_key_openai_model_configured_without_openai_key_raises(value):
+    environ = {"ANTHROPIC_API_KEY": "sk-ant-test"}
+    if value is not None:
+        environ["OPENAI_API_KEY"] = value
+    config = parse_model_config(a_model_config_with_last_resort())
+
+    with pytest.raises(MissingAPIKey):
+        require_api_key(environ, config)
+
+
+def test_require_api_key_openai_error_says_where_to_put_the_key():
+    config = parse_model_config(a_model_config_with_last_resort())
+
+    with pytest.raises(MissingAPIKey, match=r"OPENAI_API_KEY.*\.env"):
+        require_api_key({"ANTHROPIC_API_KEY": "sk-ant-test"}, config)
+
+
+def test_require_api_key_openai_model_with_both_keys_returns_none():
+    environ = {"ANTHROPIC_API_KEY": "sk-ant-test", "OPENAI_API_KEY": "sk-test"}
+    config = parse_model_config(a_model_config_with_last_resort())
+
+    assert require_api_key(environ, config) is None
+
+
+def test_require_api_key_no_openai_model_needs_no_openai_key():
+    config = parse_model_config(a_model_config())
+
+    assert require_api_key({"ANTHROPIC_API_KEY": "sk-ant-test"}, config) is None
+
+
+def test_require_api_key_still_needs_the_anthropic_key_with_an_openai_model():
+    config = parse_model_config(a_model_config_with_last_resort())
+
+    with pytest.raises(MissingAPIKey, match="ANTHROPIC_API_KEY"):
+        require_api_key({"OPENAI_API_KEY": "sk-test"}, config)
+
+
 # ---------- config/models.toml ----------
 
 
@@ -218,20 +362,43 @@ def test_repo_config_loads():
 
 @pytest.mark.parametrize("case", REPO_TIERS, ids=lambda c: c["agent"])
 def test_repo_config_agent_models(case):
-    llm = llm_for(case["agent"], load_model_config(REPO_CONFIG), make_client=_ClientFactory())
+    llm = _repo_llm(case["agent"])
 
     assert (llm.primary.model, llm.fallback.model) == (case["primary"], case["fallback"])
 
 
+@pytest.mark.parametrize("agent", [case["agent"] for case in REPO_TIERS])
+def test_repo_config_agent_last_resort(agent):
+    assert _repo_llm(agent).last_resort.model == REPO_LAST_RESORT
+
+
+def _repo_llm(agent):
+    return llm_for(
+        agent,
+        load_model_config(REPO_CONFIG),
+        make_client=_ClientFactory(),
+        make_openai_client=_ClientFactory(),
+    )
+
+
 def test_repo_config_prices_match_the_pricing_page():
     # Checked against PRICING_PAGE on the date in the file; change both together.
-    expected = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0)}
+    # gpt-6.2-sol checked against OPENAI_PRICING_PAGE the same day (short-context prices).
+    expected = {
+        "claude-sonnet-5-5": (2.0, 10.0),
+        "claude-opus-5-5": (4.0, 20.0),
+        "gpt-6.2-sol": (2.0, 10.0),
+    }
 
     assert prices(load_model_config(REPO_CONFIG)) == expected
 
 
 def test_repo_config_names_the_pricing_page_as_source():
     assert str(load_model_config(REPO_CONFIG).pricing.source) == PRICING_PAGE
+
+
+def test_repo_config_names_the_openai_pricing_page_as_source():
+    assert str(load_model_config(REPO_CONFIG).pricing.openai_source) == OPENAI_PRICING_PAGE
 
 
 def test_repo_config_batch_discount_is_half():

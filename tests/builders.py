@@ -128,6 +128,26 @@ def a_model_config_with(path, value):
     return config
 
 
+def a_model_config_with_last_resort(path=None, value=None):
+    """The model config plus an OpenAI model that each tier tries last, after both Claude
+    models. Optionally with one more value set by dotted path, as in a_model_config_with."""
+    config = a_model_config()
+    config["pricing"]["openai_source"] = "https://developers.openai.com/api/docs/pricing"
+    config["models"]["fake-gpt"] = {
+        "provider": "openai",
+        "input_per_mtok": 2.0,
+        "output_per_mtok": 10.0,
+        "cache_read_per_mtok": 0.1,
+        "max_tokens": 8192,
+    }
+    for tier in config["tiers"].values():
+        tier["last_resort"] = "fake-gpt"
+    if path is not None:
+        *parents, key = path.split(".")
+        _walk(config, parents)[key] = value
+    return config
+
+
 def a_model_config_without(path):
     """The model config with one key removed, by dotted path, e.g. "pricing.checked_on"."""
     config = a_model_config()
